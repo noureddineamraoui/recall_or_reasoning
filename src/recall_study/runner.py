@@ -67,6 +67,9 @@ def run(cfg: RunConfig, ev: pd.DataFrame, meta: pd.DataFrame, classes: list[str]
     out.mkdir(parents=True, exist_ok=True)
     (out / "config.json").write_text(json.dumps(asdict(cfg), indent=2))
     system, reqs, end = build_requests(cfg, ev, meta, classes, start, end)
+    if not reqs:
+        raise RuntimeError(f"no windows between {start} and {end}: the test block has no events there "
+                           f"(a gap in the recording?). Rebuild the home's test block (build_casas.py --force-split).")
     (out / "system_prompt.txt").write_text(system)
     if reqs:
         busy = max(reqs[: min(len(reqs), 2000)], key=lambda r: len(r[2]))   # a busy window, not an empty one

@@ -44,7 +44,7 @@ def main():
         block = json.loads(split_path.read_text())
         print(f"test block: kept frozen {split_path}")
     else:
-        block = splits.choose(seg, ev["ts"].max(), a.days, CLASSES[h])
+        block = splits.choose(seg, ev["ts"].max(), a.days, CLASSES[h], events=ev["ts"])
         splits.save(block, split_path)
         print(f"test block: chosen and written to {split_path} (commit this file)")
     start, end = pd.Timestamp(block["start"]), pd.Timestamp(block["end"])
@@ -88,7 +88,8 @@ def main():
              "| class | hours |", "| --- | --- |"] + [f"| {k} | {v} |" for k, v in dur.items()] + [
              "", "## Test block", "",
              f"- {block['start']} -> {block['end']} ({block['days']} days), rule: {block['rule']}, "
-             f"JS divergence {block['js_divergence']}",
+             f"JS divergence {block['js_divergence']}; blocks rejected for a day with (almost) no events: "
+             f"{block.get('n_blocks_rejected_for_gap_days', 'not checked')}",
              f"- classes too rare to require in the block: {block['exempt_classes_too_rare']}",
              f"- clean events in the block: {meta['n_events_test']:,}", "",
              "## Phase 0 LLM calls per model (one repetition)", "",

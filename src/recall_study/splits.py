@@ -43,26 +43,39 @@ def _js(p: pd.Series, q: pd.Series) -> float:
     return 0.5 * kl(p, m) + 0.5 * kl(q, m)
 
 
-def choose(seg: pd.DataFrame, end: pd.Timestamp, days: int, classes: list[str], min_instances: int = 1) -> dict:
+def choose(seg: pd.DataFrame, end: pd.Timestamp, days: int, classes: list[str], min_instances: int = 1,
+           events: pd.Series | None = None, min_day_share: float = 0.2) -> dict:
+    """`events`: timestamps of the clean events. A block is allowed only if every one of its days has at least
+    `min_day_share` x the median daily event count: a day without data would be scored as one long 'other'."""
     first = seg["start"].min().normalize() + pd.Timedelta(days=1)   # skip the partial first day
     last = end.normalize()                                         # and the partial last day
     total = _shares(seg, first, last)
     starts = pd.date_range(first, last - pd.Timedelta(days=days), freq="D")
-    cands = []
+    per_day = None
+    if events is not None:
+        per_day = events.dt.normalize().value_counts()
+        floor = min_day_share * float(per_day.median())
+    cands, n_gappy = [], 0
     for t0 in starts:
         t1 = t0 + pd.Timedelta(days=days)
+        if per_day is not None:
+            counts = per_day.reindex(pd.date_range(t0, t1 - pd.Timedelta(days=1), freq="D"), fill_value=0)
+            if (counts < floor).any():
+                n_gappy += 1
+                continue
         inst = _instances(seg, t0, t1)
         have = [c for c in classes if c != OTHER and inst.get(c, 0) >= min_instances]
         cands.append((t0, t1, have, _shares(seg, t0, t1)))
     if not cands:
-        raise RuntimeError(f"recording shorter than {days} whole days")
+        raise RuntimeError(f"no {days}-day block without a gap day ({n_gappy} blocks had one); lower min_day_share")
     most = max(len(c[2]) for c in cands)
     ok = [(t0, t1, sh, have) for t0, t1, have, sh in cands if len(have) == most]
     t0, t1, sh, have = min(ok, key=lambda x: (_js(x[2], total), x[0]))
     required = have
     exempt = [c for c in classes if c != OTHER and c not in have]
     return {"start": str(t0), "end": str(t1), "days": days, "rule": "most classes present, then min JS divergence to whole recording",
-            "js_divergence": round(_js(sh, total), 5), "n_candidate_blocks": len(cands), "n_valid_blocks": len(ok),
+            "js_divergence": round(_js(sh, total), 5), "n_candidate_blocks": len(cands), "n_blocks_rejected_for_gap_days": n_gappy,
+            "min_day_share": min_day_share, "n_valid_blocks": len(ok),
             "required_classes": required, "exempt_classes_too_rare": exempt,
             "test_time_share": sh.round(4).to_dict(), "whole_time_share": total.round(4).to_dict()}
 
