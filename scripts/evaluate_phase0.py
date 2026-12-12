@@ -82,7 +82,8 @@ def main():
     # gate table: AL seeds averaged; pilot runs reported but never gated
     g = r.copy()
     g["key_model"] = g["model"]
-    agg = (g.groupby(["home", "pipeline", "key_model", g["pilot_days"].fillna(0)])
+    g["pilot_days"] = pd.to_numeric(g["pilot_days"], errors="coerce").fillna(0)
+    agg = (g.groupby(["home", "pipeline", "key_model", "pilot_days"])
            .agg(weighted_f1=("weighted_f1", "mean"), weighted_f1_sd=("weighted_f1", "std"),
                 macro_f1=("macro_f1", "mean"), n_runs=("run", "size")).reset_index())
     lines = ["# Phase 0: reproduction gate", "",

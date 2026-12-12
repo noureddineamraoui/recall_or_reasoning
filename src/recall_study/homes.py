@@ -40,7 +40,8 @@ def load(path: str | Path, ev: pd.DataFrame | None = None) -> pd.DataFrame:
     if missing:
         raise ValueError(f"{path}: missing columns {missing}")
     m = m[COLS]
-    empty = m[(m["room"].str.strip() == "") | (m["item"].str.strip() == "")]
+    need = m if ev is None else m[m["sensor"].isin(ev["sensor"].unique())]   # e.g. temperature rows may stay blank
+    empty = need[(need["room"].str.strip() == "") | (need["item"].str.strip() == "")]
     if len(empty):
         raise ValueError(f"{path}: room/item not filled for {len(empty)} sensors: "
                          f"{', '.join(empty['sensor'].head(10))}{' ...' if len(empty) > 10 else ''}")

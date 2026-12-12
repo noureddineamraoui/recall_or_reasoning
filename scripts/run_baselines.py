@@ -9,6 +9,7 @@ Writes <data>/phase0/al__rf/preds.csv and <data>/phase0/clock__prior/preds.csv (
 import argparse
 import json
 import sys
+import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -27,20 +28,29 @@ def main():
     ap.add_argument("--split")
     ap.add_argument("--seeds", nargs="+", type=int, default=[0, 1, 2])
     ap.add_argument("--train-step", type=int, default=3, help="use every n-th training window")
+    ap.add_argument("--force", action="store_true", help="redo runs whose preds.csv exists")
     a = ap.parse_args()
     h, d = a.home, Path(a.data)
     ev = pd.read_parquet(d / f"{h}_events.parquet")
     seg = pd.read_parquet(d / f"{h}_segments.parquet")
     start, end = splits.load(a.split or ROOT / "splits" / f"{h}.json")
+    o = d / "phase0" / "clock__prior"; o.mkdir(parents=True, exist_ok=True)   # seconds: run it first
+    if a.force or not (o / "preds.csv").exists():
+        p, info = run_clock(seg, ev, start, end, EVENT_WINDOW_K, EVENT_WINDOW_STEP)
+        p.to_csv(o / "preds.csv", index=False); (o / "info.json").write_text(json.dumps(info, indent=2, default=str))
+        print(f"clock prior: {info['label_by_hour']} -> {o}", flush=True)
     for seed in a.seeds:
-        o = d / "phase0" / f"al__rf__seed{seed}"; o.mkdir(parents=True, exist_ok=True)
+        o = d / "phase0" / f"al__rf__seed{seed}"
+        if not a.force and (o / "preds.csv").exists():
+            print(f"AL seed {seed}: done, skipped ({o})", flush=True)
+            continue
+        o.mkdir(parents=True, exist_ok=True)
+        t0 = time.time()
         p, info = run_al(ev, seg, start, end, EVENT_WINDOW_K, EVENT_WINDOW_STEP, a.train_step, seed=seed)
+        info["seconds"] = round(time.time() - t0)
         p.to_csv(o / "preds.csv", index=False); (o / "info.json").write_text(json.dumps(info, indent=2))
-        print(f"AL seed {seed}: {len(p)} test windows, {info['n_train_windows']} training windows -> {o}")
-    o = d / "phase0" / "clock__prior"; o.mkdir(parents=True, exist_ok=True)
-    p, info = run_clock(seg, ev, start, end, EVENT_WINDOW_K, EVENT_WINDOW_STEP)
-    p.to_csv(o / "preds.csv", index=False); (o / "info.json").write_text(json.dumps(info, indent=2, default=str))
-    print(f"clock prior: {info['label_by_hour']} -> {o}")
+        print(f"AL seed {seed}: {len(p)} test windows, {info['n_train_windows']} training windows, "
+              f"{info['seconds']} s -> {o}", flush=True)
 
 
 if __name__ == "__main__":
