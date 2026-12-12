@@ -7,7 +7,7 @@ resumable: re-running a command skips the windows already in its `preds.jsonl`.
 
 | Step | Command | Output | Runtime |
 | --- | --- | --- | --- |
-| Build | `build_casas.py --home <h> --raw <DATA>/<h>/data --out <OUT>/<h> --splits-dir <OUT>/splits` | events, segments, meta, audit, sensor template, test block | CPU, minutes |
+| Build | `build_casas.py --home <h> --raw <DATA>/<h>.csv --out <OUT>/<h> --splits-dir <OUT>/splits` | events, segments, meta, audit, sensor template, test block | CPU, minutes |
 | Sensor tables | by hand from the floor plans -> `homes/<h>_sensors.csv`; copy `splits/<h>.json` into the repo | committed | once |
 | Baselines | `run_baselines.py --home <h> --data <OUT>/<h> --split <OUT>/splits/<h>.json` | `phase0/al__rf__seed{0,1,2}`, `phase0/clock__prior` | CPU, ~10 min |
 | Pilot | `run_llm.py ... --pipeline eadllm --backend ollama --model gemma3:4b --limit-days 1` | `phase0/eadllm__gemma3-4b__pilot1d` | GPU |

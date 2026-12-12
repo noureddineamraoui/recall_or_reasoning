@@ -61,13 +61,15 @@ by [Ollama](https://ollama.com) (as in E-ADLLM); any OpenAI-compatible server wo
 ## Data
 
 The CASAS datasets are not redistributed here. Download the annotated files of
-[Aruba and Milan](https://casas.wsu.edu/datasets/) and put each home's raw `data` file at `<DATA>/aruba/data` and
-`<DATA>/milan/data`. The floor plans in the same downloads are needed once, to fill the sensor tables.
+[Aruba and Milan](https://casas.wsu.edu/datasets/) and put one file per home in `<DATA>/`: `aruba.csv`,
+`milan.csv` (a CSV export) or the raw `data` file. The build detects the layout: delimiter, header or not, one
+timestamp or date + time, and labels as begin/end markers or as an activity on every row; the detected layout
+heads each build's audit. The floor plans in the same downloads are needed once, to fill the sensor tables.
 
 ## Quick start (Phase 0)
 
 ```bash
-python scripts/build_casas.py --home aruba --raw $DATA/aruba/data --out $OUT/aruba
+python scripts/build_casas.py --home aruba --raw $DATA/aruba.csv --out $OUT/aruba
 # fill homes/aruba_sensors.csv from the floor plan (template: $OUT/aruba/aruba_sensors_TEMPLATE.csv)
 python scripts/run_baselines.py --home aruba --data $OUT/aruba
 python scripts/run_llm.py --home aruba --pipeline eadllm --backend ollama --model gemma3:4b \

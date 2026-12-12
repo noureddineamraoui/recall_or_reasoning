@@ -49,12 +49,23 @@ class ParseReport:
     end_without_begin: Counter = field(default_factory=Counter)
     begin_while_open: Counter = field(default_factory=Counter)
     unclosed_at_eof: Counter = field(default_factory=Counter)
+    layout: dict = field(default_factory=dict)
 
     def as_dict(self) -> dict:
         return {k: (dict(v.most_common()) if isinstance(v, Counter) else v) for k, v in self.__dict__.items()}
 
 
 def read_raw(path: str | Path, rep: ParseReport) -> pd.DataFrame:
+    """Raw CASAS `data` file (space-separated) or a CSV export of it; the layout is detected."""
+    with open(path, "r", errors="replace") as fh:
+        head = [ln for ln in (fh.readline() for _ in range(20)) if ln.strip()]
+    if str(path).lower().endswith((".csv", ".tsv")) or any(d in head[0] for d in (",", ";", "\t")):
+        return read_table(path, rep)
+    rep.layout = {"format": "raw CASAS text (date time sensor value [activity begin|end])"}
+    return read_text(path, rep)
+
+
+def read_text(path: str | Path, rep: ParseReport) -> pd.DataFrame:
     """All parsable lines: ts, sensor, raw value, activity marker (name, begin|end) if any."""
     rows = []
     with open(path, "r", errors="replace") as fh:
@@ -81,11 +92,120 @@ def read_raw(path: str | Path, rep: ParseReport) -> pd.DataFrame:
     return df.sort_values("ts", kind="stable").reset_index(drop=True)
 
 
+RE_DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+RE_TIME = re.compile(r"^\d{1,2}:\d{2}:\d{2}(\.\d+)?$")
+RE_TS = re.compile(r"^\d{4}-\d{2}-\d{2}[ T]\d{1,2}:\d{2}:\d{2}(\.\d+)?")
+RE_SENSOR = re.compile(r"^[A-Za-z]{1,3}\d{2,4}[A-Za-z]?$")
+BINARY = {"ON", "OFF", "OPEN", "CLOSE"}
+NAMES = {  # header name (lower case, no spaces/underscores) -> role
+    "ts": {"timestamp", "datetime", "ts", "time_stamp"}, "date": {"date", "day"},
+    "time": {"time", "hour"}, "sensor": {"sensor", "sensorid", "sensorname", "device", "id"},
+    "value": {"value", "state", "message", "status", "sensorvalue", "reading"},
+    "activity": {"activity", "label", "annotation", "activitylabel", "act"},
+    "marker": {"marker", "beginend", "event", "phase", "tag"},
+}
+NO_ACTIVITY = {"", "nan", "none", "null", "other", "idle", "-", "unknown"}
+
+
+def _key(s: str) -> str:
+    return re.sub(r"[\s_]+", "_", str(s).strip()).lower()
+
+
+def _share(col: pd.Series, pred) -> float:
+    v = col[col.str.strip() != ""].head(2000)
+    return float(v.map(pred).mean()) if len(v) else 0.0
+
+
+def read_table(path: str | Path, rep: ParseReport) -> pd.DataFrame:
+    """A CSV/TSV export of a CASAS home. Roles (timestamp or date+time, sensor, value, activity, marker)
+    come from header names when there is a header, otherwise from the content of the columns. Labels may
+    be begin/end markers (raw CASAS style) or an activity on every row; both are handled."""
+    import csv
+    with open(path, "r", errors="replace") as fh:
+        sample = fh.read(20000)
+    delim = csv.Sniffer().sniff(sample, delimiters=",;\t").delimiter
+    n_lines = sum(1 for ln in open(path, "r", errors="replace") if ln.strip())
+    df = pd.read_csv(path, sep=delim, header=None, dtype=str, keep_default_na=False,
+                     on_bad_lines="skip", engine="c", skipinitialspace=True)
+    df = df.apply(lambda c: c.str.strip())
+    first = df.iloc[0].tolist()
+    has_header = not any(RE_DATE.match(x) or RE_TS.match(x) for x in first)
+    if has_header:
+        df.columns = [re.sub(r"[\s_]+", "", str(c)).lower() for c in first]
+        df = df.iloc[1:].reset_index(drop=True)
+    else:
+        df.columns = [f"c{i}" for i in range(df.shape[1])]
+    rep.lines = n_lines
+    rep.bad_lines = n_lines - len(df) - int(has_header)
+    role: dict[str, str] = {}
+    if has_header:
+        for col in df.columns:
+            for r, names in NAMES.items():
+                if col in names and r not in role:
+                    role[r] = col
+    free = [c for c in df.columns if c not in role.values()]
+    known = {_key(k) for m in LABEL_MAPS.values() for k in m}
+    tests = {"ts": lambda x: bool(RE_TS.match(x)), "date": lambda x: bool(RE_DATE.match(x)),
+             "time": lambda x: bool(RE_TIME.match(x)), "sensor": lambda x: bool(RE_SENSOR.match(x)),
+             "value": lambda x: x.upper() in BINARY,
+             "marker": lambda x: x.lower() in ("begin", "end"),
+             "activity": lambda x: _key(x.rsplit(" ", 1)[0] if x.lower().endswith((" begin", " end")) else x) in known}
+    for r in ["ts", "date", "time", "sensor", "value", "marker", "activity"]:
+        if r in role or (r in ("date", "time") and "ts" in role) or (r == "ts" and "date" in role):
+            continue
+        best = max(free, key=lambda c: _share(df[c], tests[r]), default=None)
+        if best is not None and _share(df[best], tests[r]) > (0.5 if r != "activity" else 0.05):
+            role[r] = best
+            free.remove(best)
+    missing = [r for r in ("sensor", "value") if r not in role] + ([] if "ts" in role or
+                                                                    {"date", "time"} <= set(role) else ["timestamp"])
+    if missing:
+        raise ValueError(f"{path}: could not find column(s) {missing}. Columns and first row: "
+                         f"{dict(zip(df.columns, df.iloc[0].tolist()))}. Rename the header or tell us the layout.")
+    ts = df[role["ts"]] if "ts" in role else df[role["date"]] + " " + df[role["time"]]
+    rep.no_microseconds = int((~ts.str.contains(r"\.\d", regex=True)).sum())
+    out = pd.DataFrame({"ts": pd.to_datetime(ts, format="ISO8601", errors="coerce"),
+                        "sensor": df[role["sensor"]], "value": df[role["value"]]})
+    bad_ts = out["ts"].isna()
+    rep.bad_lines += int(bad_ts.sum())
+    act = df[role["activity"]] if "activity" in role else pd.Series("", index=df.index)
+    mark = df[role["marker"]].str.lower() if "marker" in role else pd.Series("", index=df.index)
+    inline = act.str.lower().str.endswith((" begin", " end"))
+    mark = mark.where(~inline, act.str.rsplit(" ", n=1).str[-1].str.lower())
+    act = act.where(~inline, act.str.rsplit(" ", n=1).str[0])
+    style = "markers" if mark.isin(["begin", "end"]).any() else ("per_row" if "activity" in role else "none")
+    if style == "none":
+        raise ValueError(f"{path}: no activity column found (columns: {list(df.columns)})")
+    if style == "markers":
+        out["activity"] = act.where(mark.isin(["begin", "end"]), None).map(lambda a: None if a is None else _key(a))
+        out["marker"] = mark.where(mark.isin(["begin", "end"]), None)
+    else:
+        out["activity"] = act.map(_key)
+        out["marker"] = None
+    out = out[~bad_ts]
+    rep.layout = {"format": "table", "delimiter": delim, "header": has_header, "roles": role, "label_style": style}
+    rep.unsorted_lines = int((out["ts"].diff().dt.total_seconds() < 0).sum())
+    out = out.sort_values("ts", kind="stable").reset_index(drop=True)
+    out.attrs["label_style"] = style
+    return out
+
+
 def segments(raw: pd.DataFrame, home: str, rep: ParseReport) -> pd.DataFrame:
-    """Piecewise-constant ground truth: rows (start, label). The label in force is the most recently
-    begun activity that is still open (a stack handles the rare nested activity); no open activity
-    -> 'other'. Raw names go through LABEL_MAPS[home]."""
-    lab = LABEL_MAPS[home]
+    """Piecewise-constant ground truth: rows (start, label). With begin/end markers, the label in force
+    is the most recently begun activity that is still open (a stack handles the rare nested activity);
+    no open activity -> 'other'. With an activity on every row, the label changes where the row label
+    changes. Raw names go through LABEL_MAPS[home] (case and spaces ignored)."""
+    lab = {_key(k): v for k, v in LABEL_MAPS[home].items()}
+    if raw.attrs.get("label_style") == "per_row":
+        names = raw["activity"].fillna("")
+        unknown = names[~names.isin(lab) & ~names.isin(NO_ACTIVITY)]
+        for a, n in unknown.value_counts().items():
+            rep.marker_unknown[a] += int(n)
+        lbl = names.map(lab).fillna(OTHER)
+        change = lbl.ne(lbl.shift())
+        seg = pd.DataFrame({"start": raw.loc[change, "ts"].to_numpy(), "label": lbl[change].to_numpy()})
+        return seg[~seg["start"].duplicated(keep="last")].reset_index(drop=True)
+    raw = raw.assign(activity=raw["activity"].map(lambda a: a if a is None else _key(a)))
     marks = raw[raw["marker"].notna()]
     stack: list[str] = []
     out = [(raw["ts"].iloc[0], OTHER)]

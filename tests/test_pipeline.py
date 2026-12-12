@@ -54,3 +54,27 @@ def test_metric_persistence():
                           "label": ["sleeping", "other"]})
     s = score(seg, preds, "2020-01-01 00:00:00", "2020-01-01 00:00:20", ["sleeping", "other"])
     assert abs(s["accuracy"] - 15 / 20) < 1e-9                             # 5 s of sleeping mislabelled
+
+
+def test_csv_layouts(tmp_path):
+    """CSV exports (no header + markers, header + inline 'X begin', per-row labels with ';') give the
+    same events and ground truth as the raw file."""
+    import pandas as pd
+    from recall_study import casas
+    sh("tools/make_mock_casas.py", "--out", tmp_path, "--days", 10)
+    ev0, seg0, _ = casas.build(tmp_path / "data", "aruba")
+    rows = [(p + ["", ""])[:6] for p in (ln.split() for ln in (tmp_path / "data").read_text().splitlines())]
+    df = pd.DataFrame(rows, columns=["date", "time", "sensor", "value", "activity", "marker"])
+    df.to_csv(tmp_path / "a.csv", index=False, header=False)
+    pd.DataFrame({"Timestamp": df.date + " " + df.time, "Sensor": df.sensor, "Value": df.value,
+                  "Activity": (df.activity + " " + df.marker).str.strip()}).to_csv(tmp_path / "b.csv", index=False)
+    inv = {v: k for k, v in casas.LABEL_MAPS["aruba"].items()}
+    lab = pd.Series(casas.label_at(pd.to_datetime(df.date + " " + df.time, format="ISO8601"), seg0)).map(
+        lambda x: inv.get(x, "Other"))
+    pd.DataFrame({"date": df.date, "time": df.time, "sensor": df.sensor, "location": "Kitchen",
+                  "message": df.value, "activity": lab.values}).to_csv(tmp_path / "c.csv", index=False, sep=";")
+    grid = pd.date_range(ev0.ts.min().ceil("min"), ev0.ts.max().floor("min"), freq="min")
+    for f in "abc":
+        ev, seg, rep = casas.build(tmp_path / f"{f}.csv", "aruba")
+        assert len(ev) == len(ev0), f
+        assert (casas.label_at(grid, seg) == casas.label_at(grid, seg0)).mean() == 1.0, f

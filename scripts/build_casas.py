@@ -2,7 +2,7 @@
 """Build one CASAS home: clean events, ground-truth segments, the frozen test block, a sensor-table
 template, and an audit of every cleaning step. Run once per home.
 
-    python scripts/build_casas.py --home aruba --raw "$DATA/aruba/data" --out "$OUT/aruba"
+    python scripts/build_casas.py --home aruba --raw "$DATA/aruba.csv" --out "$OUT/aruba"
 
 Writes <out>/<home>_events.parquet, <home>_segments.parquet, <home>.meta.json, <home>.audit.md,
 <home>_sensors_TEMPLATE.csv and <home>_sensor_hints.csv. The test block goes to splits/<home>.json in
@@ -26,7 +26,7 @@ import pandas as pd  # noqa: E402
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--home", required=True, choices=sorted(LABEL_MAPS))
-    ap.add_argument("--raw", required=True, help="the raw CASAS annotated file (e.g. aruba/data)")
+    ap.add_argument("--raw", required=True, help="the CASAS annotated file: raw `data` file or a CSV export (layout detected)")
     ap.add_argument("--out", required=True)
     ap.add_argument("--splits-dir", default=str(ROOT / "splits"))
     ap.add_argument("--days", type=int, default=TEST_DAYS)
@@ -73,6 +73,7 @@ def main():
     dur = ((dur["end"] - dur["start"]).dt.total_seconds().groupby(dur["label"]).sum() / 3600).round(1)
     r = rep.as_dict()
     lines = [f"# Build audit: {h}", "",
+             f"- input layout detected: {r['layout']}",
              f"- raw lines: {r['lines']:,}; unparsable: {r['bad_lines']:,}; without microseconds: {r['no_microseconds']:,}",
              f"- lines out of time order in the raw file: {r['unsorted_lines']:,} (sorted, stable)",
              f"- clean ON/OFF events: {len(ev):,} over {meta['n_days']} days "
