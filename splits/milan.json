@@ -1,0 +1,47 @@
+{
+  "start": "2009-11-18 00:00:00",
+  "end": "2009-12-09 00:00:00",
+  "days": 21,
+  "rule": "most classes present, then min JS divergence to whole recording",
+  "js_divergence": 0.03235,
+  "n_candidate_blocks": 29,
+  "n_blocks_rejected_for_gap_days": 32,
+  "min_day_share": 0.2,
+  "n_valid_blocks": 29,
+  "required_classes": [
+    "kitchen activity",
+    "eating",
+    "bathroom activity",
+    "relaxing on armchair",
+    "sleeping",
+    "dressing/undressing",
+    "working",
+    "leaving home"
+  ],
+  "exempt_classes_too_rare": [
+    "housekeeping"
+  ],
+  "test_time_share": {
+    "bathroom activity": 0.0338,
+    "dressing/undressing": 0.0149,
+    "eating": 0.0025,
+    "kitchen activity": 0.069,
+    "leaving home": 0.0542,
+    "other": 0.2285,
+    "relaxing on armchair": 0.1961,
+    "sleeping": 0.3973,
+    "working": 0.0037
+  },
+  "whole_time_share": {
+    "bathroom activity": 0.0259,
+    "dressing/undressing": 0.0143,
+    "eating": 0.0026,
+    "housekeeping": 0.0045,
+    "kitchen activity": 0.0562,
+    "leaving home": 0.0323,
+    "other": 0.4123,
+    "relaxing on armchair": 0.1403,
+    "sleeping": 0.3052,
+    "working": 0.0062
+  }
+}
