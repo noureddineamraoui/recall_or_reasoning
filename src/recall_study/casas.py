@@ -59,6 +59,12 @@ def read_raw(path: str | Path, rep: ParseReport) -> pd.DataFrame:
     """Raw CASAS `data` file (space-separated) or a CSV export of it; the layout is detected."""
     with open(path, "r", errors="replace") as fh:
         head = [ln for ln in (fh.readline() for _ in range(20)) if ln.strip()]
+    # raw CASAS text, space- OR tab-separated (Milan uses tabs): annotated lines have more fields than
+    # the others, which a table reader would drop as malformed, so the line parser handles it
+    if head and LINE.match(head[0]) and "," not in head[0] and ";" not in head[0]:
+        rep.layout = {"format": "raw CASAS text (date time sensor value [activity begin|end]), "
+                                + ("tab-separated" if "\t" in head[0] else "space-separated")}
+        return read_text(path, rep)
     if str(path).lower().endswith((".csv", ".tsv")) or any(d in head[0] for d in (",", ";", "\t")):
         return read_table(path, rep)
     rep.layout = {"format": "raw CASAS text (date time sensor value [activity begin|end])"}
@@ -125,8 +131,10 @@ def read_table(path: str | Path, rep: ParseReport) -> pd.DataFrame:
         sample = fh.read(20000)
     delim = csv.Sniffer().sniff(sample, delimiters=",;\t").delimiter
     n_lines = sum(1 for ln in open(path, "r", errors="replace") if ln.strip())
-    df = pd.read_csv(path, sep=delim, header=None, dtype=str, keep_default_na=False,
+    width = max(len(ln.split(delim)) for ln in sample.splitlines()[:-1] if ln.strip())
+    df = pd.read_csv(path, sep=delim, header=None, names=range(width + 2), dtype=str, keep_default_na=False,
                      on_bad_lines="skip", engine="c", skipinitialspace=True)
+    df = df.loc[:, (df != "").any()]   # drop the spare columns if empty
     df = df.apply(lambda c: c.str.strip())
     first = df.iloc[0].tolist()
     has_header = not any(RE_DATE.match(x) or RE_TS.match(x) for x in first)

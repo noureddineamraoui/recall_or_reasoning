@@ -78,3 +78,19 @@ def test_csv_layouts(tmp_path):
         ev, seg, rep = casas.build(tmp_path / f"{f}.csv", "aruba")
         assert len(ev) == len(ev0), f
         assert (casas.label_at(grid, seg) == casas.label_at(grid, seg0)).mean() == 1.0, f
+
+
+def test_tab_separated_raw(tmp_path):
+    """Milan's raw file is tab-separated and only annotated lines have a 4th field: none may be lost."""
+    from recall_study import casas
+    sh("tools/make_mock_casas.py", "--out", tmp_path, "--days", 10)
+    ev0, seg0, _ = casas.build(tmp_path / "data", "aruba")
+    lines = (tmp_path / "data").read_text().splitlines()
+    tab = []
+    for ln in lines:
+        p = ln.split()
+        tab.append(f"{p[0]} {p[1]}\t" + "\t".join(p[2:4]) + ("\t" + " ".join(p[4:]) if len(p) > 4 else ""))
+    (tmp_path / "tab.txt").write_text("\n".join(tab) + "\n")
+    ev, seg, rep = casas.build(tmp_path / "tab.txt", "aruba")
+    assert "tab-separated" in rep.layout["format"]
+    assert len(ev) == len(ev0) and seg.equals(seg0)

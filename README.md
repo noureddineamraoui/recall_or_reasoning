@@ -60,16 +60,22 @@ by [Ollama](https://ollama.com) (as in E-ADLLM); any OpenAI-compatible server wo
 
 ## Data
 
-The CASAS datasets are not redistributed here. Download the annotated files of
-[Aruba and Milan](https://casas.wsu.edu/datasets/) and put one file per home in `<DATA>/`: `aruba.csv`,
-`milan.csv` (a CSV export) or the raw `data` file. The build detects the layout: delimiter, header or not, one
-timestamp or date + time, and labels as begin/end markers or as an activity on every row; the detected layout
-heads each build's audit. The floor plans in the same downloads are needed once, to fill the sensor tables.
+The CASAS datasets are not redistributed here. Phase 0 uses the annotated files of Aruba and Milan in their
+original format (sensor IDs such as M003, temperature lines, `begin`/`end` markers), released on Zenodo as
+[CASAS Smart Home dataset (aruba, cairo, milan, tulum)](https://doi.org/10.5281/zenodo.17180309),
+`new_labeled_data.zip` (33 MB): `aruba.txt`, `milan.txt`. Notebook 01 downloads it.
+
+CASAS also re-released these homes in 2025 with sensors renamed by room
+([10.5281/zenodo.15708568](https://doi.org/10.5281/zenodo.15708568)). That version cannot reproduce E-ADLLM (one
+name covers several sensors) but is kept for later phases: the same homes in a format published after many models'
+training cutoffs. The build also reads CSV exports (layout detected and written at the top of the audit).
+
+Floor plans for the sensor tables: `floorplans.zip` of record 15708568. The floor plans in the same downloads are needed once, to fill the sensor tables.
 
 ## Quick start (Phase 0)
 
 ```bash
-python scripts/build_casas.py --home aruba --raw $DATA/aruba.csv --out $OUT/aruba
+python scripts/build_casas.py --home aruba --raw $DATA/aruba.txt --out $OUT/aruba
 # fill homes/aruba_sensors.csv from the floor plan (template: $OUT/aruba/aruba_sensors_TEMPLATE.csv)
 python scripts/run_baselines.py --home aruba --data $OUT/aruba
 python scripts/run_llm.py --home aruba --pipeline eadllm --backend ollama --model gemma3:4b \
