@@ -28,7 +28,8 @@ import pandas as pd  # noqa: E402
 ROOMS = {"bathroom", "bedroom", "kitchen", "living room", "dining room", "office", "hall", "hallway",
          "entry", "entryway", "foyer", "closet", "laundry", "laundry room", "garage", "guest room",
          "master bedroom", "master bathroom", "guest bathroom", "den", "study", "pantry", "lounge",
-         "work area", "workspace", "tv room", "porch", "basement", "stairs", "utility room"}
+         "work area", "workspace", "tv room", "porch", "basement", "stairs", "utility room", "other room",
+         "entrance"}
 ITEM_ROOM = {  # item word -> room it stands in (used only when the name is an item, not a room)
     "bed": "bedroom", "bath": "bathroom", "shower": "bathroom", "toilet": "bathroom", "sink": "kitchen",
     "stove": "kitchen", "fridge": "kitchen", "refrigerator": "kitchen", "pantry": "kitchen",
@@ -36,6 +37,7 @@ ITEM_ROOM = {  # item word -> room it stands in (used only when the name is an i
     "chair": "living room", "armchair": "living room", "couch": "living room", "sofa": "living room",
     "tv": "living room", "dining table": "dining room", "table": "dining room", "front door": "entry",
     "back door": "entry", "garage door": "garage", "door": "entry", "wardrobe": "bedroom", "dresser": "bedroom",
+    "outside door": "entrance", "lounge chair": "living room",
 }
 
 
@@ -43,8 +45,11 @@ def words(name: str) -> str:
     return re.sub(r"(?<=[a-z])(?=[A-Z])|_", " ", name).lower().strip()
 
 
-def propose(name: str) -> tuple[str, str, bool]:
-    """-> room, item, needs_review"""
+def propose(name: str, typ: str = "motion") -> tuple[str, str, bool]:
+    """-> room, item, needs_review. A door sensor named after a room watches that room's door."""
+    if words(name) in ROOMS:                          # e.g. WorkArea, OtherRoom: the name IS the room
+        r = words(name)
+        return r, (f"{r} door" if typ == "door" else r), False
     area = name.endswith("Area")
     base = name[:-4] if area else name
     m = re.match(r"^(.*[a-z])([A-Z])$", base)        # BedroomA -> Bedroom + A
@@ -53,6 +58,8 @@ def propose(name: str) -> tuple[str, str, bool]:
     w = words(base)
     if w in ROOMS:
         room = w + suffix
+        if typ == "door":
+            return room, f"{room} door", False
         return room, (f"{room} (whole room)" if area else room), False
     if w in ITEM_ROOM:
         return ITEM_ROOM[w] + suffix, w + suffix, w in ("door", "chair", "table", "cabinet")
@@ -97,7 +104,7 @@ def main():
             rows.append((s, typ, "", "", "", 0.0, 0, "" if typ in casas.DROP_TYPES else "yes (no match)"))
             continue
         name, agr, n = b["name"].iat[0], float(b["agreement"].iat[0]), int(b["n"].iat[0])
-        room, item, rev = propose(name)
+        room, item, rev = propose(name, typ)
         rev = rev or agr < 0.95
         rows.append((s, typ, room, item, name, round(agr, 4), n, "yes" if rev else ""))
     t = pd.DataFrame(rows, columns=["sensor", "type", "room", "item", "casas_name", "agreement",

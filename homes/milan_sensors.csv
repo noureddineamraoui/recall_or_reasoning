@@ -1,32 +1,34 @@
-sensor,type,room,item,n_events
-D001,door,,,954
-D002,door,,,130
-D003,door,,,1230
-M001,motion,,,7546
-M002,motion,,,8332
-M003,motion,,,21979
-M004,motion,,,46232
-M005,motion,,,5294
-M006,motion,,,4884
-M007,motion,,,10752
-M008,motion,,,21842
-M009,motion,,,6830
-M010,motion,,,6020
-M011,motion,,,6922
-M012,motion,,,17158
-M013,motion,,,5860
-M014,motion,,,29224
-M015,motion,,,20256
-M016,motion,,,5402
-M017,motion,,,6112
-M018,motion,,,7254
-M019,motion,,,7048
-M020,motion,,,10150
-M021,motion,,,8664
-M022,motion,,,28108
-M023,motion,,,47000
-M024,motion,,,1830
-M025,motion,,,18214
-M026,motion,,,10944
-M027,motion,,,24049
-M028,motion,,,20364
+sensor,type,room,item,casas_name,agreement,n_matched,needs_review
+D001,door,entrance,outside door,OutsideDoor,1.0,945,
+D002,door,entrance,outside door,OutsideDoor,1.0,133,
+D003,door,kitchen,kitchen door,Kitchen,1.0,1214,
+M001,motion,entrance,outside door,OutsideDoor,1.0,7486,
+M002,motion,entrance,outside door,OutsideDoor,1.0,8244,
+M003,motion,dining room,dining room,DiningRoom,1.0,21870,
+M004,motion,living room,lounge chair,LoungeChair,1.0,45619,
+M005,motion,entrance,outside door,OutsideDoor,1.0,5232,
+M006,motion,living room,living room,LivingRoom,1.0,4850,
+M007,motion,work area,work area,WorkArea,1.0,10748,
+M008,motion,living room,lounge chair,LoungeChair,1.0,21677,
+M009,motion,living room,living room,LivingRoom,1.0,6737,
+M010,motion,living room,living room,LivingRoom,1.0,5973,
+M011,motion,living room,living room,LivingRoom,1.0,6871,
+M012,motion,kitchen,kitchen,Kitchen,1.0,17050,
+M013,motion,bathroom,bathroom,Bathroom,1.0,5754,
+M014,motion,kitchen,kitchen,Kitchen,1.0,28801,
+M015,motion,kitchen,kitchen,Kitchen,1.0,20040,
+M016,motion,kitchen,kitchen,Kitchen,1.0,5356,
+M017,motion,bathroom,bathroom,Bathroom,1.0,6073,
+M018,motion,bathroom,bathroom,Bathroom,1.0,7198,
+M019,motion,bedroom,bedroom,Bedroom,1.0,6982,
+M020,motion,bedroom,bedroom,Bedroom,1.0,9990,
+M021,motion,bedroom,bedroom,Bedroom,1.0,8574,
+M022,motion,kitchen,kitchen,Kitchen,1.0,27818,
+M023,motion,kitchen,kitchen,Kitchen,1.0,46305,
+M024,motion,other room,other room,OtherRoom,1.0,1834,
+M025,motion,bathroom,bathroom,Bathroom,1.0,17799,
+M026,motion,work area,work area,WorkArea,1.0,10901,
+M027,motion,living room,living room,LivingRoom,1.0,23910,
+M028,motion,bedroom,bedroom,Bedroom,1.0,20018,
+T001,temperature,,,,0.0,0,
+T002,temperature,,,,0.0,0,
