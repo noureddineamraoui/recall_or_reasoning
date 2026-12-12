@@ -200,7 +200,8 @@ def read_table(path: str | Path, rep: ParseReport) -> pd.DataFrame:
 
 def segments(raw: pd.DataFrame, home: str, rep: ParseReport) -> pd.DataFrame:
     """Piecewise-constant ground truth: rows (start, label). With begin/end markers, the label in force
-    is the most recently begun activity that is still open (a stack handles the rare nested activity);
+    is the most recently begun activity that is still open (a stack handles nested activities, and a doubled annotation
+    "A begin, A begin, A end, A end" stays open until the last end);
     no open activity -> 'other'. With an activity on every row, the label changes where the row label
     changes. Raw names go through LABEL_MAPS[home] (case and spaces ignored)."""
     lab = {_key(k): v for k, v in LABEL_MAPS[home].items()}
@@ -223,14 +224,13 @@ def segments(raw: pd.DataFrame, home: str, rep: ParseReport) -> pd.DataFrame:
             continue
         if mark == "begin":
             if act in stack:
-                rep.begin_while_open[act] += 1
-                stack.remove(act)
+                rep.begin_while_open[act] += 1   # doubled annotation: kept open until the matching end
             stack.append(act)
         else:
             if act not in stack:
                 rep.end_without_begin[act] += 1
                 continue
-            stack.remove(act)
+            del stack[len(stack) - 1 - stack[::-1].index(act)]   # remove the latest occurrence
         cur = lab[stack[-1]] if stack else OTHER
         if cur != out[-1][1]:
             out.append((ts, cur))

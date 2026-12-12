@@ -2,9 +2,10 @@
 
 E-ADLLM says only that it "extracted three weeks (21 days) ... verifying that these selected periods
 provided a representative distribution of all activities". OUR rule makes that reproducible: among all
-blocks of whole days that contain every class with at least `min_instances` instances, pick the one
-whose time share per class is closest (Jensen-Shannon) to the whole recording; ties -> earliest block.
-Classes too rare to appear in any block (e.g. Aruba 'meditating') are exempt and listed.
+blocks of whole days, keep those that contain the largest number of classes (each with at least
+`min_instances` instances), and among them pick the block whose time share per class is closest
+(Jensen-Shannon) to the whole recording; ties -> earliest block. Classes missing from the chosen block
+(rare ones that never co-occur with the others within 21 days) are listed as exempt.
 """
 from __future__ import annotations
 
@@ -47,20 +48,20 @@ def choose(seg: pd.DataFrame, end: pd.Timestamp, days: int, classes: list[str], 
     last = end.normalize()                                         # and the partial last day
     total = _shares(seg, first, last)
     starts = pd.date_range(first, last - pd.Timedelta(days=days), freq="D")
-    present_any = set()
     cands = []
     for t0 in starts:
         t1 = t0 + pd.Timedelta(days=days)
         inst = _instances(seg, t0, t1)
-        present_any |= set(inst[inst >= min_instances].index)
-        cands.append((t0, t1, inst, _shares(seg, t0, t1)))
-    required = [c for c in classes if c != OTHER and c in present_any]
-    exempt = [c for c in classes if c != OTHER and c not in present_any]
-    ok = [(t0, t1, sh) for t0, t1, inst, sh in cands if all(inst.get(c, 0) >= min_instances for c in required)]
-    if not ok:
-        raise RuntimeError("no block contains every required class; lower min_instances")
-    t0, t1, sh = min(ok, key=lambda x: (_js(x[2], total), x[0]))
-    return {"start": str(t0), "end": str(t1), "days": days, "rule": "min JS divergence to whole recording",
+        have = [c for c in classes if c != OTHER and inst.get(c, 0) >= min_instances]
+        cands.append((t0, t1, have, _shares(seg, t0, t1)))
+    if not cands:
+        raise RuntimeError(f"recording shorter than {days} whole days")
+    most = max(len(c[2]) for c in cands)
+    ok = [(t0, t1, sh, have) for t0, t1, have, sh in cands if len(have) == most]
+    t0, t1, sh, have = min(ok, key=lambda x: (_js(x[2], total), x[0]))
+    required = have
+    exempt = [c for c in classes if c != OTHER and c not in have]
+    return {"start": str(t0), "end": str(t1), "days": days, "rule": "most classes present, then min JS divergence to whole recording",
             "js_divergence": round(_js(sh, total), 5), "n_candidate_blocks": len(cands), "n_valid_blocks": len(ok),
             "required_classes": required, "exempt_classes_too_rare": exempt,
             "test_time_share": sh.round(4).to_dict(), "whole_time_share": total.round(4).to_dict()}
