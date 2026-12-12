@@ -38,7 +38,11 @@ def _features(ev: pd.DataFrame, ends: np.ndarray, k: int, sensors: list[str]) ->
 
 
 def run_al(ev: pd.DataFrame, seg: pd.DataFrame, start, end, k: int, step: int, train_step: int = 3,
-           max_train: int = 400_000, seed: int = 0, n_estimators: int = 300) -> tuple[pd.DataFrame, dict]:
+           max_train: int = 200_000, seed: int = 0, n_estimators: int = 100,
+           min_samples_leaf: int = 5) -> tuple[pd.DataFrame, dict]:
+    """Memory: a fully grown tree costs ~15 MB per 100k noisy training windows, so 300 such trees on
+    Aruba's 400k windows can exceed Colab's RAM. min_samples_leaf=5 shrinks trees ~5x; with 100 trees
+    and at most 200k windows the forest stays well under 1 GB."""
     sensors = sorted(ev["sensor"].unique())
     ts = ev["ts"]
     in_test = (ts >= pd.Timestamp(start)) & (ts < pd.Timestamp(end))
@@ -51,13 +55,17 @@ def run_al(ev: pd.DataFrame, seg: pd.DataFrame, start, end, k: int, step: int, t
         tr_end = np.sort(rng.choice(tr_end, max_train, replace=False))
     Xtr = _features(ev, tr_end, k, sensors)
     ytr = ev["label"].to_numpy()[tr_end]
-    clf = RandomForestClassifier(n_estimators=n_estimators, n_jobs=-1, random_state=seed)
+    clf = RandomForestClassifier(n_estimators=n_estimators, min_samples_leaf=min_samples_leaf, n_jobs=-1,
+                                 random_state=seed)
     clf.fit(Xtr, ytr)
     wins = event_windows(ev, start, end, k, step)
     te_end = np.array([int(w.wid[1:]) for w in wins])
     pred = clf.predict(_features(ev, te_end, k, sensors))
     out = pd.DataFrame({"wid": [w.wid for w in wins], "t_pred": [w.t_pred for w in wins], "label": pred})
-    return out, {"n_train_windows": int(len(tr_end)), "n_features": int(Xtr.shape[1]), "train_step": train_step}
+    nodes = int(sum(e.tree_.node_count for e in clf.estimators_))
+    return out, {"n_train_windows": int(len(tr_end)), "n_features": int(Xtr.shape[1]), "train_step": train_step,
+                 "n_estimators": n_estimators, "min_samples_leaf": min_samples_leaf, "max_train": max_train,
+                 "total_tree_nodes": nodes}
 
 
 def run_clock(seg: pd.DataFrame, ev: pd.DataFrame, start, end, k: int, step: int) -> tuple[pd.DataFrame, dict]:
