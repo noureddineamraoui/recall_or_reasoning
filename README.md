@@ -1,1 +1,98 @@
-# recall_or_reasoning
+# Recall or Reasoning?
+
+Code for the study **“Recall or Reasoning? A Contamination-Controlled Evaluation of LLM Zero-Shot Activity
+Recognition on Public Smart-Home Datasets”** (N. Amraoui, LIAM, University of M'Sila; in preparation).
+
+Recent work reports that large language models recognise daily activities from ambient smart-home sensors without
+training, reaching weighted F1 0.80 on CASAS Aruba. CASAS has been public for over a decade. This repository tests
+how much of such scores comes from recall of the dataset, from time-of-day priors, and from reasoning over the
+sensor events.
+
+## Phases
+
+| Phase | What | Status |
+| --- | --- | --- |
+| 0 | Reproduce E-ADLLM and ADL-LLM on Aruba and Milan; go/no-go gate | code ready (`notebooks/01_phase0_reproduce.ipynb`) |
+| 1 | Memorisation probes (row completion, marker completion, guided vs general recall, Min-K%, slot guessing) | planned |
+| 2 | Perturbation ladder (sensor IDs, calendar, vocabulary, counterfactual homes) and prior baselines | planned |
+| 3 | Analysis: LiMem, mixed-effects model, recall / prior / reasoning decomposition | planned |
+
+## Repository layout
+
+```
+src/recall_study/      library code
+  config.py              label maps, E-ADLLM's published targets, defaults (every choice of ours is commented)
+  casas.py               raw CASAS file -> clean ON/OFF events + ground-truth segments, with a parse report
+  homes.py               sensor tables (type, room, item): template, typo hints, loader
+  splits.py              the frozen 21-day test block per home
+  windows.py             event windows (E-ADLLM) and time windows of sensor states (ADL-LLM)
+  prompts.py             both pipelines' prompts, copied from the papers
+  llm.py                 one OpenAI-compatible client (Ollama, vLLM, OpenAI, OpenRouter, mock) + reply parsers
+  runner.py              resumable LLM runs (preds.jsonl, one line per window and repetition)
+  baselines.py           supervised AL (Krishnan & Cook 2014) and the clock prior
+  evaluate.py            time-based metric on 1 s intervals with persistence; majority vote over repetitions
+scripts/
+  build_casas.py         build one home (+ meta.json, audit.md, sensor-table template)
+  run_baselines.py       AL and clock prior on the test block (CPU)
+  run_llm.py             an LLM pipeline on the test block; resumable; --limit-days for pilots
+  evaluate_phase0.py     score all runs, write phase0_results.csv and PHASE0_REPORT.md (the gate)
+  env_report.py          record package and GPU versions
+homes/                 hand-made sensor tables (<home>_sensors.csv), committed
+splits/                frozen test blocks (<home>.json), committed
+notebooks/             Colab notebooks, in order
+tools/make_mock_casas.py   a small dirty fake CASAS file for tests
+tests/                 end-to-end test on mock data (pytest -q)
+```
+
+## Installation
+
+```bash
+git clone https://github.com/noureddineamraoui/recall_or_reasoning.git
+cd recall_or_reasoning
+pip install -r requirements.txt
+export PYTHONPATH=$PWD/src
+pytest -q            # mock data, mock model: checks the whole pipeline in about 30 s
+```
+
+The notebooks are written for Google Colab and Google Drive; the scripts run anywhere. Open-weight models are served
+by [Ollama](https://ollama.com) (as in E-ADLLM); any OpenAI-compatible server works through `--backend vllm` or
+`--base-url`.
+
+## Data
+
+The CASAS datasets are not redistributed here. Download the annotated files of
+[Aruba and Milan](https://casas.wsu.edu/datasets/) and put each home's raw `data` file at `<DATA>/aruba/data` and
+`<DATA>/milan/data`. The floor plans in the same downloads are needed once, to fill the sensor tables.
+
+## Quick start (Phase 0)
+
+```bash
+python scripts/build_casas.py --home aruba --raw $DATA/aruba/data --out $OUT/aruba
+# fill homes/aruba_sensors.csv from the floor plan (template: $OUT/aruba/aruba_sensors_TEMPLATE.csv)
+python scripts/run_baselines.py --home aruba --data $OUT/aruba
+python scripts/run_llm.py --home aruba --pipeline eadllm --backend ollama --model gemma3:4b \
+    --data $OUT/aruba --limit-days 1          # pilot; drop --limit-days for the full block
+python scripts/evaluate_phase0.py --outputs $OUT
+```
+
+## Choices E-ADLLM does not publish
+
+Phase 0 has to fix what the paper leaves open. Each choice is in `config.py` and in every build's metadata:
+
+- **Test days.** E-ADLLM used 21 contiguous days "with a representative distribution of all activities". We take
+  the block whose class time shares are closest (Jensen–Shannon) to the whole recording, frozen in `splits/`.
+- **Milan label mapping.** E-ADLLM's ten classes are given, not the mapping; we follow TRACE (Shi et al. 2026,
+  Table 7) where it agrees, with *Master_Bedroom_Activity* → *dressing/undressing* and the medication and
+  meditation activities → *other*.
+- **Sensor tables.** Made by hand from the CASAS floor plans and committed in `homes/`.
+- **ADL-LLM on CASAS.** 360 s windows without overlap.
+- **Unparsable replies** are scored as *other* and counted in the report.
+
+## AI assistance
+
+Parts of this code and of the study design were developed with the assistance of Claude Opus 5.5 (Anthropic). The
+author reviews the design and the code, runs the experiments and checks the results.
+
+## Contact
+
+Noureddine Amraoui, Laboratory of Informatics and Its Applications (LIAM), University of M'Sila, Algeria.
