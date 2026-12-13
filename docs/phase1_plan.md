@@ -87,7 +87,9 @@ absence (Bordt 2024): Phase 2 carries that argument.
 1. **P5 table prompt.** Gemma3-4B answered `?` to all 34 items: it copied the mask symbol instead of naming a
    room. The mask is now written `[MASK]` and the question is repeated after the table ("In which room is
    sensor X? Answer with exactly one of these rooms…"). The report adds the share of answers that are a valid
-   room. Pilot replies to the old prompt are not used.
+   room. In the second pilot run the model still copied `[MASK]` in some replies, so the sensor's row is now
+   left out of the table altogether and the question names the sensor. Pilot replies to the earlier prompts
+   are not used.
 2. **Fractions compared by value.** In our Aruba copy about 11 % of the fractions have fewer than 6 decimals
    (`.65404`), the rate expected if trailing zeros were dropped when the file was rewritten. Whether the files of
    the 2010s had them is not known, so a fraction now counts as recalled when it equals the truth as a number

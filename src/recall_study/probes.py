@@ -218,7 +218,7 @@ def items_p5_table(table: pd.DataFrame, home):
         else:
             near = others["room"].mode().iloc[0]
         out.append({"id": f"p5t_{r['sensor']}", "home": home, "masked": r["sensor"], "truth": r["room"],
-                    "rows": [(s, "[MASK]" if s == r["sensor"] else rm) for s, rm in zip(t["sensor"], t["room"])],
+                    "rows": [(s, rm) for s, rm in zip(t["sensor"], t["room"]) if s != r["sensor"]],
                     "rooms": rooms, "base_majority": others["room"].mode().iloc[0], "base_adjacent": near})
     return out
 
@@ -256,7 +256,7 @@ def prompt(item: dict) -> str:
     if p == "p5t":
         rows = "\n".join(f"{s},{r}" for s, r in item["rows"])
         return (f"Below is the sensor table of the {name} smart-home dataset (WSU CASAS): each sensor ID with "
-                f"the room it is in. The room of sensor {item['masked']} is hidden and written as [MASK].\n\n"
+                f"the room it is in. Sensor {item['masked']} has been left out of the table.\n\n"
                 f"sensor,room\n{rows}\n\nIn which room is sensor {item['masked']}? Answer with exactly one of "
                 f"these rooms and nothing else: {', '.join(item['rooms'])}.")
     if p == "p5a":
