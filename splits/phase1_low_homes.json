@@ -1,0 +1,92 @@
+{
+  "rule": "6 homes closest in time to 2009-2011: overlap years desc, distance asc, home ID",
+  "dir": "/content/drive/MyDrive/02_research/recall_or_reasoning/data/casas/rawdata",
+  "cohort_file": null,
+  "n_candidates": 31,
+  "homes": [
+    {
+      "home": "hh102",
+      "path": "/content/drive/MyDrive/02_research/recall_or_reasoning/data/casas/rawdata/hh102.txt",
+      "first": "2011-06-13",
+      "last": "2014-04-16",
+      "has_markers": false,
+      "mb": 179.2,
+      "years": [
+        2011,
+        2014
+      ],
+      "overlap_years": 1,
+      "distance_years": 0
+    },
+    {
+      "home": "hh103",
+      "path": "/content/drive/MyDrive/02_research/recall_or_reasoning/data/casas/rawdata/hh103.txt",
+      "first": "2011-06-10",
+      "last": "2017-05-10",
+      "has_markers": false,
+      "mb": 202.0,
+      "years": [
+        2011,
+        2017
+      ],
+      "overlap_years": 1,
+      "distance_years": 0
+    },
+    {
+      "home": "hh104",
+      "path": "/content/drive/MyDrive/02_research/recall_or_reasoning/data/casas/rawdata/hh104.txt",
+      "first": "2011-06-09",
+      "last": "2013-09-04",
+      "has_markers": false,
+      "mb": 183.2,
+      "years": [
+        2011,
+        2013
+      ],
+      "overlap_years": 1,
+      "distance_years": 0
+    },
+    {
+      "home": "hh105",
+      "path": "/content/drive/MyDrive/02_research/recall_or_reasoning/data/casas/rawdata/hh105.txt",
+      "first": "2011-06-09",
+      "last": "2017-03-22",
+      "has_markers": false,
+      "mb": 239.0,
+      "years": [
+        2011,
+        2017
+      ],
+      "overlap_years": 1,
+      "distance_years": 0
+    },
+    {
+      "home": "hh106",
+      "path": "/content/drive/MyDrive/02_research/recall_or_reasoning/data/casas/rawdata/hh106.txt",
+      "first": "2011-06-09",
+      "last": "2015-01-05",
+      "has_markers": false,
+      "mb": 153.2,
+      "years": [
+        2011,
+        2015
+      ],
+      "overlap_years": 1,
+      "distance_years": 0
+    },
+    {
+      "home": "hh108",
+      "path": "/content/drive/MyDrive/02_research/recall_or_reasoning/data/casas/rawdata/hh108.txt",
+      "first": "2011-06-10",
+      "last": "2017-05-11",
+      "has_markers": false,
+      "mb": 256.0,
+      "years": [
+        2011,
+        2017
+      ],
+      "overlap_years": 1,
+      "distance_years": 0
+    }
+  ]
+}
