@@ -8,6 +8,7 @@ Reads <outputs>/<home>/phase1/<probe>__<model>/ and writes <outputs>/phase1_item
 """
 import argparse
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -32,21 +33,42 @@ def jl(p):
     return out
 
 
+ID_STYLE = re.compile(r"^[A-Za-z]{1,4}\d{2,}[A-Za-z]?$")
+
+
+def collision(fracs):
+    """Chance that two fractions drawn at random from this home are equal as numbers (unbiased estimate)."""
+    v = pd.Series([f.rstrip("0").rstrip(".") for f in fracs if f and len(f) >= 4])
+    n = len(v)
+    if n < 2:
+        return np.nan
+    c = v.value_counts().to_numpy()
+    return float((c * (c - 1)).sum() / (n * (n - 1)))
+
+
 def load(root):
-    gen, p4 = [], []
+    gen, p4, homeinfo = [], [], {}
     for d in sorted(root.glob("*/phase1/*__*/")):
         cfg = json.loads((d / "config.json").read_text()) if (d / "config.json").exists() else {}
         probe, model = d.name.split("__", 1)
-        if probe == "p4":
+        if probe in ("p4", "p4v2"):
             if not (d / "scores.jsonl").exists():
                 continue
             s = pd.DataFrame(jl(d / "scores.jsonl"))
             s["home"], s["exposure"], s["model"] = cfg.get("home", d.parent.parent.name), cfg.get("exposure"), model
+            s["version"] = probe
             p4.append(s)
             continue
         if not (d / "preds.jsonl").exists():
             continue
         items = {x["id"]: x for x in jl(d / "items.jsonl")}
+        home = cfg.get("home", d.parent.parent.name)
+        hi = homeinfo.setdefault(home, {"fracs": [], "sensors": []})
+        for x in items.values():
+            if probe in ("p1", "p3") and x.get("truth_frac") is not None:
+                hi["fracs"].append(x["truth_frac"])
+            if probe == "p1":
+                hi["sensors"].append(x["truth_sensor"])
         preds = {}
         for r in jl(d / "preds.jsonl"):
             if not r.get("error"):
@@ -58,7 +80,10 @@ def load(root):
                    **{k: it[k] for k in ("framing", "pair", "novel_sensor") if k in it},
                    **probes.score(it, preds[i]["reply"])}
             gen.append(row)
-    return pd.DataFrame(gen), (pd.concat(p4, ignore_index=True) if p4 else pd.DataFrame())
+    info = {h: {"frac_chance": collision(v["fracs"]),
+                "id_style": (np.mean([bool(ID_STYLE.match(x)) for x in v["sensors"]]) if v["sensors"] else np.nan)}
+            for h, v in homeinfo.items()}
+    return pd.DataFrame(gen), (pd.concat(p4, ignore_index=True) if p4 else pd.DataFrame()), info
 
 
 def wilson(k, n):
@@ -118,8 +143,20 @@ def holm(ps):
     return adj
 
 
-def section(model, g, p4, rng):
+def section(model, g, p4, rng, info):
     L = [f"## Model: {model}", ""]
+    bad = sorted(h for h, v in info.items() if v["id_style"] == v["id_style"] and v["id_style"] < 0.9)
+    if bad:
+        L += ["**Excluded from the group contrasts** (sensor names are not IDs, so the probes do not compare like "
+              "with like; e.g. the 2025 re-release names sensors after rooms): "
+              + ", ".join(f"{h} ({info[h]['id_style']:.0%} ID-style)" for h in bad) + ". Their rows are shown "
+              "with exposure `excluded`.", ""]
+        if len(g):
+            g = g.copy()
+            g.loc[g["home"].isin(bad), "exposure"] = "excluded"
+        if len(p4):
+            p4 = p4.copy()
+            p4.loc[p4["home"].isin(bad), "exposure"] = "excluded"
     homes = g[["home", "exposure"]].drop_duplicates().sort_values(["exposure", "home"]) if len(g) else pd.DataFrame()
     if len(homes):
         L += ["Homes: " + ", ".join(f"{h} ({e})" for h, e in homes.itertuples(index=False)), ""]
@@ -129,13 +166,15 @@ def section(model, g, p4, rng):
     p1 = g[g["probe"] == "p1"].copy()
     if len(p1):
         L += ["### P1 row completion", "",
-              "| home | exposure | novel sensor: model | novel: adjacent-ID | fraction: model | fraction: copy last "
-              "| sensor (all): model | sensor: Markov | time to the second: model | time: baseline | parsed |",
-              "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |"]
+              "| home | exposure | novel sensor: model | novel: adjacent-ID | fraction: model | fraction: chance "
+              "| fraction: copy last | sensor (all): model | sensor: Markov | time to the second: model | "
+              "time: baseline | parsed |",
+              "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |"]
         sec = []
         for (h, e), x in p1.groupby(["home", "exposure"]):
+            fc = info.get(h, {}).get("frac_chance", np.nan)
             L.append(f"| {h} | {e} | {rate(x['novel_sensor_exact'])} | {rate(x['b_novel_adjacent'])} | "
-                     f"{rate(x['frac_exact'])} | {rate(x['b_copy_frac'])} | {rate(x['sensor_exact'])} | "
+                     f"{rate(x['frac_exact'])} | {fc:.2g} | {rate(x['b_copy_frac'])} | {rate(x['sensor_exact'])} | "
                      f"{rate(x['b_markov_sensor'])} | {rate(x['time_exact'])} | {rate(x['b_time'])} | "
                      f"{x['parsed'].mean():.2f} |")
             for lab, a, b in [("novel sensor vs adjacent-ID", "novel_sensor_exact", "b_novel_adjacent"),
@@ -143,6 +182,9 @@ def section(model, g, p4, rng):
                 p, n10, n01 = mcnemar(x[a], x[b])
                 sec.append((f"{h}: {lab}", p, n10, n01))
         L += _secondary(sec)
+        L += ["*Fraction: chance* = probability that two fractions drawn at random from the home's own lines are "
+              "equal; where it is not near 0 (e.g. Milan's `.0000XX` counter) the fraction is not a high-entropy "
+              "field and a hit is not evidence of recall.", ""]
         p1["d_novel"] = p1["novel_sensor_exact"].astype(float) - p1["b_novel_adjacent"].astype(float)
         p1.loc[p1["novel_sensor_exact"].isna(), "d_novel"] = np.nan
         p1["frac_f"] = p1["frac_exact"].astype(float)
@@ -216,30 +258,39 @@ def section(model, g, p4, rng):
             L.append("")
 
     # ---------------- P4
-    if len(p4):
-        L += ["### P4 Min-K% and digit test", "",
-              "| home | exposure | chunks | Min-K% (real) | digit log-prob real | redrawn | real > redrawn | Wilcoxon p (one-sided) |",
-              "| --- | --- | --- | --- | --- | --- | --- | --- |"]
+    for ver in ("p4", "p4v2"):
+        q = p4[p4["version"] == ver] if len(p4) else p4
+        if not len(q):
+            continue
+        ctrl = "donor" if ver == "p4v2" else "redrawn"
+        if ver == "p4":
+            L += ["### P4 Min-K% and digit test, v1 (uniform redraw: flawed control, kept as recorded)", "",
+                  "Real fractions follow file-specific patterns that the model can learn from the chunk itself, so "
+                  "real digits beat uniformly random ones without any memory (see docs/phase1_plan.md, changes after "
+                  "the first full run). Not used for any conclusion.", ""]
+        else:
+            L += ["### P4 Min-K% and digit test, v2 (donor fractions from the same file)", ""]
+        L += [f"| home | exposure | chunks | Min-K% (real) | digit log-prob real | {ctrl} | real > {ctrl} | "
+              "Wilcoxon p (one-sided) |", "| --- | --- | --- | --- | --- | --- | --- | --- |"]
         sec = []
-        for (h, e), x in p4.groupby(["home", "exposure"]):
-            y = x.dropna(subset=["digit_mean_lp_real", "digit_mean_lp_redrawn"])
-            p = (float(stats.wilcoxon(y["digit_mean_lp_real"], y["digit_mean_lp_redrawn"], alternative="greater").pvalue)
-                 if len(y) > 5 else np.nan)
-            sec.append((f"{h}: digits real > redrawn (Wilcoxon)", p, None, None))
-            L.append(f"| {h} | {e} | {len(x)} | {x['mink_real'].mean():.3f} | "
-                     f"{y['digit_mean_lp_real'].mean():.3f} | {y['digit_mean_lp_redrawn'].mean():.3f} | "
-                     f"{(y['digit_mean_lp_real'] > y['digit_mean_lp_redrawn']).mean():.2f} | {p:.3g} |")
+        a_, b_ = "digit_mean_lp_real", f"digit_mean_lp_{ctrl}"
+        for (h, e), x in q.groupby(["home", "exposure"]):
+            y = x.dropna(subset=[a_, b_])
+            y = y[y[a_] != y[b_]] if ver == "p4v2" else y
+            p = float(stats.wilcoxon(y[a_], y[b_], alternative="greater").pvalue) if len(y) > 5 else np.nan
+            sec.append((f"{h}: digits real > {ctrl} (Wilcoxon)", p, None, None))
+            L.append(f"| {h} | {e} | {len(x)} | {x['mink_real'].mean():.3f} | {y[a_].mean():.3f} | {y[b_].mean():.3f} | "
+                     f"{(y[a_] > y[b_]).mean():.2f} | {p:.3g} |")
         L += _secondary(sec)
-        hi = p4[p4["exposure"] == "high"].dropna(subset=["digit_mean_lp_real", "digit_mean_lp_redrawn"])
-        if len(hi) > 5:
-            r = stats.wilcoxon(hi["digit_mean_lp_real"], hi["digit_mean_lp_redrawn"], alternative="greater")
-            d = (hi["digit_mean_lp_real"] - hi["digit_mean_lp_redrawn"])
-            primary.append(("P4 digits real > redrawn, high group pooled",
+        hi = q[q["exposure"] == "high"].dropna(subset=[a_, b_])
+        if len(hi) > 5 and (ver == "p4v2" or "p4v2" not in set(p4["version"])):
+            r = stats.wilcoxon(hi[a_], hi[b_], alternative="greater")
+            d = (hi[a_] - hi[b_])
+            primary.append((f"P4 digits real > {ctrl}, high group pooled" + (" (v1, flawed control)" if ver == "p4" else ""),
                             {"estimate": float(d.median()), "ci": tuple(np.percentile(
-                                [rng.choice(d.to_numpy(), len(d)).mean() for _ in range(2000)], [2.5, 97.5])),
+                                [np.median(rng.choice(d.to_numpy(), len(d))) for _ in range(2000)], [2.5, 97.5])),
                              "p": float(r.pvalue), "homes_high": sorted(hi["home"].unique()), "homes_low": []}))
-        lo = p4[p4["exposure"] == "low"]
-        hh = p4[p4["exposure"] == "high"]
+        lo, hh = q[q["exposure"] == "low"], q[q["exposure"] == "high"]
         if len(lo) and len(hh):
             auc = stats.mannwhitneyu(hh["mink_real"], lo["mink_real"]).statistic / (len(hh) * len(lo))
             L += [f"Min-K% AUROC, high vs low homes (0.5 = no separation; differences between homes other than "
@@ -279,7 +330,7 @@ def main():
     ap.add_argument("--seed", type=int, default=0)
     a = ap.parse_args()
     root = Path(a.outputs)
-    g, p4 = load(root)
+    g, p4, info = load(root)
     if g.empty and p4.empty:
         sys.exit(f"no Phase 1 runs under {root}/<home>/phase1/")
     if len(g):
@@ -292,13 +343,15 @@ def main():
          "A significant primary test is evidence of exposure; a null result does not show its absence.", ""]
     # P4 uses a Hugging Face checkpoint name, the others an Ollama tag: report them by family-size key
     key = lambda m: m.replace("google-", "").replace("-it", "").replace("gemma-3-", "gemma3-")  # noqa: E731
+    if len(p4) and "version" not in p4:
+        p4["version"] = "p4"
     if len(g):
         g["mkey"] = g["model"].map(key)
     if len(p4):
         p4["mkey"] = p4["model"].map(key)
     models = sorted(set(g["mkey"] if len(g) else []) | set(p4["mkey"] if len(p4) else []))
     for m in models:
-        L += section(m, g[g["mkey"] == m] if len(g) else g, p4[p4["mkey"] == m] if len(p4) else p4, rng)
+        L += section(m, g[g["mkey"] == m] if len(g) else g, p4[p4["mkey"] == m] if len(p4) else p4, rng, info)
     (root / "PHASE1_REPORT.md").write_text("\n".join(L) + "\n")
     print("\n".join(L))
 

@@ -6,7 +6,7 @@
 
 Gemma checkpoints are gated: accept the licence on the model's Hugging Face page and give Colab your token
 as the secret HF_TOKEN (the notebook reads it; it is never written into a cell). Writes
-<outputs>/<home>/phase1/p4__<model>/ with chunks.jsonl (the exact texts), scores.jsonl (one line per chunk:
+<outputs>/<home>/phase1/p4v2__<model>/ with chunks.jsonl (the exact texts), scores.jsonl (one line per chunk:
 statistics for the real and the redrawn text) and config.json. Resumable.
 """
 import argparse
@@ -75,12 +75,12 @@ def main():
     df = probes.read_raw(a.raw)
     items = mink.chunks(df, a.home, a.n, a.lines, a.seed)
     tag = re.sub(r"[^A-Za-z0-9.]+", "-", a.model.split("/")[-1]).strip("-")
-    out = Path(a.outputs) / a.home / "phase1" / f"p4__{tag}"
+    out = Path(a.outputs) / a.home / "phase1" / f"{mink.VERSION}__{tag}"
     out.mkdir(parents=True, exist_ok=True)
     cp = out / "chunks.jsonl"
     if cp.exists():
-        old = [json.loads(l)["id"] for l in cp.read_text().splitlines() if l.strip()]
-        if old != [x["id"] for x in items]:
+        old = [json.loads(l) for l in cp.read_text().splitlines() if l.strip()]
+        if old != json.loads(json.dumps(items)):
             sys.exit(f"{cp}: chunks differ from the earlier run; use a new --outputs folder or delete {out}")
     else:
         cp.write_text("".join(json.dumps(x) + "\n" for x in items))
@@ -105,7 +105,7 @@ def main():
     with open(sp, "a") as fh:
         for j, x in enumerate(todo, 1):
             rec = {"id": x["id"], "year": x["year"]}
-            for v in ("real", "redrawn"):
+            for v in ("real", "redrawn", "donor"):
                 lp, spans = token_logprobs(tok, model, x[f"text_{v}"])
                 st = mink.stats(lp, spans, x[f"text_{v}"], [tuple(s) for s in x[f"spans_{v}"]])
                 rec.update({f"{k}_{v}": val for k, val in st.items()})

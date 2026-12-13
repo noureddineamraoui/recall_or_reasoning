@@ -97,3 +97,36 @@ absence (Bordt 2024): Phase 2 carries that argument.
 3. **Resume check.** A run folder now refuses new items or prompts that differ from those already in it.
 
 Nothing else changed: homes, n, seeds, contexts, baselines and tests stay as declared.
+
+## Changes after the first full run (2026-12-13), declared before any re-run
+
+The first full run (Gemma3-4B, 9 homes) is kept as recorded. Three defects make its group contrasts and its P4
+test uninterpretable; none of them depends on what the results showed.
+
+1. **Low-exposure files in the wrong format.** The low homes were read from the 2025 re-release (Zenodo
+   15708568), which renames sensors after rooms (`Kitchen`, `LivingRoom`; 7 names in hh102). Aruba, Milan, Cairo
+   and Tulum2 keep the original IDs (`M022`). A model can guess `Kitchen` from language but not `M022`, so P1 and
+   P3 did not compare like with like (P3's few low-home "hits" are of this kind: `Kitchen Stove On`). The
+   same rule is re-applied to the raw release of the same homes (Zenodo 16343844, original identifiers):
+   `select_low_homes.py` now skips files whose sensor names are not ID-style, and the evaluation excludes such
+   homes from every group contrast. The first choice (hh102–hh106, hh108 from 15708568; hh104 never ran) is kept
+   on Drive as `phase1_low_homes_roomnamed.json` for the record.
+2. **P4 digit test: flawed control.** The declared control redrew fractional digits uniformly at random. Real
+   fractions follow file-specific patterns (Milan `.0000XX`, Cairo and Tulum2 `.0XXXXX`) that the model can
+   learn from the chunk itself, so real digits beat uniform ones without any memory. This showed as p < 1e-20 in
+   the medium homes too. The v1 result is reported as recorded and marked flawed. Test 5 is replaced by v2:
+   each line's fraction is taken from a random line elsewhere in the same file with the same number of digits
+   (at least 1,000 lines away), sorted within each second. Real and donor digits then follow the same pattern;
+   only memory of the exact lines should favour the real ones. Chunks whose donor digits happen to equal the real
+   ones are left out of the test. Output folder `p4v2__<model>`.
+3. **Fractions are not always high-entropy.** Milan's fractions vary in about 2 digits, so a random guess
+   matches about once in 100 (Milan's 2/298 P1 "hits" are of this kind). The report now gives, per home, the
+   chance that two of its fractions are equal. Primary test 2 (P1 fraction, high − low) stays as declared, but a
+   home whose chance rate exceeds 0.001 is read as uninformative for it.
+
+**P2 for the low group.** If the raw low-home files carry no begin/end markers, primary test 4 (P2, high − low)
+cannot be run, and P2 is reported within home only. It is not replaced by a high − medium contrast, which was
+not declared.
+
+Unchanged: probes, n, seeds, contexts, baselines, the other tests, the homes of the high and medium groups,
+and their generation-probe runs (only their scoring gains the chance column).

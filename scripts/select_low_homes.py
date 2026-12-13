@@ -6,7 +6,8 @@
 Finds every raw CASAS file under --dir (first lines in `date time sensor value [label]` format), names its
 home (an hhNNN / cshNNN token in the path, else the parent folder), reads its first and last dates, and
 keeps the --k homes closest in time to 2009-2011 (Aruba and Milan's years): years of overlap first, then
-distance in years, then home ID. --cohort (any text or CSV file) limits the choice to the homes it names.
+distance in years, then home ID. Files whose sensors are not named by ID (M001, D002, ...), such as the
+2025 re-release that renames sensors after rooms, are skipped. --cohort (any text or CSV file) limits the choice to the homes it names.
 If the output file exists, it is printed and kept: the choice is made once.
 """
 import argparse
@@ -21,6 +22,19 @@ sys.path.insert(0, str(ROOT / "src"))
 from recall_study import probes  # noqa: E402
 
 TARGET = (2009, 2011)
+ID_STYLE = re.compile(r"^[A-Za-z]{1,4}\d{2,}[A-Za-z]?$")    # M001, D002, LS013, T101 ... (not 'Kitchen')
+
+
+def id_style_share(path, n=300):
+    names = []
+    with open(path, encoding="utf-8", errors="replace") as fh:
+        for _, line in zip(range(5000), fh):
+            d = probes.parse(line.rstrip("\r\n"))
+            if d:
+                names.append(d["sensor"])
+            if len(names) >= n:
+                break
+    return sum(bool(ID_STYLE.match(x)) for x in names) / max(1, len(names))
 
 
 def first_last(path, head=50):
@@ -67,7 +81,7 @@ def main():
     if a.cohort:
         allowed = {x.lower() for x in re.findall(r"(?i)\b(?:hh|csh)\d+", Path(a.cohort).read_text())}
         print(f"cohort file names {len(allowed)} homes")
-    cands = {}
+    cands, skipped = {}, []
     for p in sorted(Path(a.dir).rglob("*")):
         if not p.is_file() or p.stat().st_size < 50_000 or p.suffix.lower() in {".zip", ".gz", ".parquet", ".png", ".pdf", ".json"}:
             continue
@@ -77,13 +91,21 @@ def main():
         (f, l, mk), h = r, home_of(p)
         if allowed is not None and h not in allowed:
             continue
+        share = id_style_share(p)
+        if share < 0.9:   # the probes compare raw files: sensor names must be IDs as in Aruba and Milan
+            skipped.append(f"{h}: {p} (only {share:.0%} of sensor names are IDs, e.g. renamed by room)")
+            continue
         rec = {"home": h, "path": str(p), "first": f["date"], "last": l["date"] if l else f["date"],
                "has_markers": mk, "mb": round(p.stat().st_size / 1e6, 1)}
         old = cands.get(h)   # several files per home: prefer one with activity markers, then the largest
         if old is None or (mk, rec["mb"]) > (old["has_markers"], old["mb"]):
             cands[h] = rec
+    if skipped:
+        print(f"{len(skipped)} files skipped because their sensors are not named by ID:")
+        for x in skipped[:10]:
+            print("  ", x)
     if not cands:
-        sys.exit(f"no raw CASAS file found under {a.dir}")
+        sys.exit(f"no raw CASAS file with ID-named sensors found under {a.dir}")
     for c in cands.values():
         y0, y1 = int(c["first"][:4]), int(c["last"][:4])
         c["years"] = [y0, y1]

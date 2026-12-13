@@ -50,6 +50,9 @@ def test_digit_redraw_and_stats(tmp_path):
         for b, e in c[f"spans_{v}"]:
             assert c[f"text_{v}"][b:e].isdigit() and c[f"text_{v}"][b - 1] == "."
     assert c["text_real"] != c["text_redrawn"]
+    for b, e in c["spans_donor"]:                       # donor digits are fractions that occur in the file
+        assert "." + c["text_donor"][b:e] in set(df["frac"])
+    assert len(c["text_donor"]) == len(c["text_real"])
     assert len(c["text_real"]) == len(c["text_redrawn"])
     toks = [(i, i + 1) for i in range(len(c["text_real"]))]          # one token per character
     lp = np.where([any(b <= i < e for b, e in c["spans_real"]) for i in range(len(toks))], -1.0, -3.0)
@@ -67,13 +70,14 @@ def test_probes_end_to_end(tmp_path):
         sh(*args)
         assert " 0 to run" in sh(*args)                     # resume: nothing left
         # fake P4 scores so the report path is exercised
-        d = out / home / "phase1" / "p4__gemma-3-mock-it"
+        d = out / home / "phase1" / "p4v2__gemma-3-mock-it"
         d.mkdir(parents=True)
         (d / "config.json").write_text(json.dumps({"home": home, "exposure": exp}))
         rng = np.random.default_rng(1)
         (d / "scores.jsonl").write_text("".join(json.dumps(
             {"id": f"p4_{i}", "mink_real": float(rng.normal()), "digit_mean_lp_real": float(rng.normal()),
-             "digit_mean_lp_redrawn": float(rng.normal())}) + "\n" for i in range(30)))
+             "digit_mean_lp_redrawn": float(rng.normal()), "digit_mean_lp_donor": float(rng.normal())}) + "\n"
+            for i in range(30)))
     # a changed item set in the same folder must be refused, not mixed
     r = subprocess.run([sys.executable, "scripts/run_probes.py", "--home", "aruba", "--raw", str(mock / "data"),
                         "--exposure", "high", "--outputs", str(out), "--backend", "mock", "--model", "mock",
@@ -81,7 +85,8 @@ def test_probes_end_to_end(tmp_path):
     assert r.returncode != 0 and "differ" in (r.stderr + r.stdout)
     rep = sh("scripts/evaluate_phase1.py", "--outputs", out)
     assert "P1 row completion" in rep and "P3 guided vs general" in rep and "Primary tests" in rep
-    assert "P1 novel sensor" in rep and "P5 sensor table" in rep and "P4 Min-K%" in rep
+    assert "P1 novel sensor" in rep and "P5 sensor table" in rep and "v2 (donor" in rep
+    assert "fraction: chance" in rep
     import pandas as pd
     items = pd.read_csv(out / "phase1_items.csv")
     assert set(items["probe"]) >= {"p1", "p2", "p3", "p5table", "p5acts"}
