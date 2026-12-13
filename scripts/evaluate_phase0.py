@@ -7,6 +7,9 @@ Looks for <outputs>/<home>/phase0/<run>/preds.jsonl (LLM) or preds.csv (baseline
 test block (pilot runs on their pilot days only) and writes <outputs>/phase0_results.csv and
 <outputs>/PHASE0_REPORT.md. The gate: weighted F1 within 0.05 of the value E-ADLLM published for the
 same home, pipeline and model (0.10 for ADL-LLM, whose CASAS settings E-ADLLM does not give).
+For the (home, pipeline) pairs in config.GATE_AMENDED (Aruba E-ADLLM, amendment of 2026-12-13, see
+docs/phase0_amendment.md) the target is the IMPLIED score instead: E-ADLLM's own per-class F1 weighted by
+the true class shares of our test block. The original target and its verdict stay in the table.
 """
 import argparse
 import json
@@ -16,8 +19,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 from recall_study import splits  # noqa: E402
-from recall_study.config import (CLASSES, GATE_TOLERANCE, GATE_TOLERANCE_ADLLLM, PUBLISHED,  # noqa: E402
-                                 PUBLISHED_PER_CLASS)
+from recall_study.config import (CLASSES, GATE_AMENDED, GATE_TOLERANCE, GATE_TOLERANCE_ADLLLM,  # noqa: E402
+                                 PUBLISHED, PUBLISHED_PER_CLASS)
 from recall_study.evaluate import majority, score  # noqa: E402
 from recall_study.runner import load_preds  # noqa: E402
 
@@ -34,13 +37,26 @@ def describe(run_dir: Path):
     return pipe, model, {}
 
 
+def per_class_key(pipeline: str, model: str) -> str:
+    """Column of E-ADLLM's per-class tables that a run is compared with."""
+    return {"adlllm": "adlllm", "al": "rf"}.get(pipeline, model)
+
+
+def implied(home: str, pipeline: str, model: str, share: dict):
+    """E-ADLLM's per-class F1 for this run, weighted by our block's true class shares (None if no table)."""
+    pub = PUBLISHED_PER_CLASS.get(home, {}).get(per_class_key(pipeline, model))
+    if not pub:
+        return None
+    return sum(v * pub.get(c, 0.0) for c, v in share.items())
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--outputs", required=True)
     ap.add_argument("--splits-dir", default=str(ROOT / "splits"))
     a = ap.parse_args()
     root = Path(a.outputs)
-    rows = []
+    rows, skipped = [], []
     for run_dir in sorted(root.glob("*/phase0/*/")):
         home = run_dir.parent.parent.name
         if home not in CLASSES:
@@ -71,9 +87,14 @@ def main():
             p = pd.read_csv(run_dir / "preds.csv"); p["t_pred"] = pd.to_datetime(p["t_pred"], format="ISO8601")
         else:
             continue
+        block = splits.check(run_dir, Path(a.splits_dir) / f"{home}.json", p["t_pred"].astype(str))
+        if block.startswith("MISMATCH") or "OUTSIDE" in block:
+            print(f"SKIPPED {home}/{run_dir.name}: {block}", file=sys.stderr)
+            skipped.append(f"{home}/{run_dir.name}: {block}")
+            continue
         s = score(seg, p, start, end, CLASSES[home])
         rows.append({"home": home, "run": run_dir.name, "pipeline": pipe, "model": model,
-                     "pilot_days": cfg.get("limit_days"), "n_windows": len(p), **extra, **s})
+                     "pilot_days": cfg.get("limit_days"), "n_windows": len(p), "block": block, **extra, **s})
     if not rows:
         sys.exit(f"no runs found under {root}/<home>/phase0/")
     r = pd.DataFrame(rows)
@@ -86,35 +107,58 @@ def main():
     agg = (g.groupby(["home", "pipeline", "key_model", "pilot_days"])
            .agg(weighted_f1=("weighted_f1", "mean"), weighted_f1_sd=("weighted_f1", "std"),
                 macro_f1=("macro_f1", "mean"), n_runs=("run", "size")).reset_index())
+    full = r[r["pilot_days"].isna()]
+    shares = {h: json.loads(full[full["home"] == h]["true_share"].iloc[0]) for h in full["home"].unique()}
     lines = ["# Phase 0: reproduction gate", "",
              "Weighted F1 is E-ADLLM's time-based metric (1 s intervals, persistence). Macro F1 is ours.",
-             f"Gate: |ours - published| <= {GATE_TOLERANCE} ({GATE_TOLERANCE_ADLLLM} for ADL-LLM). "
-             "Pilot runs are shown but not gated.", "",
-             "| home | pipeline | model | runs | pilot days | weighted F1 | macro F1 | published | diff | gate |",
-             "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |"]
-    verdicts = []
+             f"Gate: |ours - target| <= {GATE_TOLERANCE} ({GATE_TOLERANCE_ADLLLM} for ADL-LLM). "
+             "Pilot runs are shown but not gated.",
+             "*Implied* = E-ADLLM's own per-class F1 weighted by the true class shares of our test block. "
+             "For the pairs marked † (amendment of 2026-12-13, docs/phase0_amendment.md) the implied score "
+             "is the gate target; the original verdict is kept in the last column.", "",
+             "| home | pipeline | model | runs | pilot days | weighted F1 | macro F1 | published | implied | "
+             "target | diff | gate | gate vs published |",
+             "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |"]
+    verdicts, original_fails = [], []
     for _, x in agg.iterrows():
-        pub = PUBLISHED.get((x["home"], x["pipeline"], x["key_model"]),
-                            PUBLISHED.get((x["home"], x["pipeline"], "*")))
-        tol = GATE_TOLERANCE_ADLLLM if x["pipeline"] == "adlllm" else GATE_TOLERANCE
+        home, pipe, model = x["home"], x["pipeline"], x["key_model"]
+        pub = PUBLISHED.get((home, pipe, model), PUBLISHED.get((home, pipe, "*")))
+        imp = implied(home, pipe, model, shares[home]) if home in shares else None
+        amended = (home, pipe) in GATE_AMENDED and imp is not None
+        target = imp if amended else pub
+        tol = GATE_TOLERANCE_ADLLLM if pipe == "adlllm" else GATE_TOLERANCE
         pilot = x["pilot_days"] > 0
-        if pub is None:
-            diff, gate = "", "no target"
-        else:
-            d = x["weighted_f1"] - pub
-            diff = f"{d:+.3f}"
-            gate = "pilot" if pilot else ("PASS" if abs(d) <= tol else "FAIL")
-            if not pilot:
-                verdicts.append(gate)
+
+        def verdict(t):
+            if t is None:
+                return "no target"
+            return "pilot" if pilot else ("PASS" if abs(x["weighted_f1"] - t) <= tol else "FAIL")
+        gate, gate_pub = verdict(target), verdict(pub)
+        if not pilot and target is not None:
+            verdicts.append(gate)
+            if amended and gate_pub == "FAIL":
+                original_fails.append(f"{home} {pipe} {model}")
+        diff = "" if target is None else f"{x['weighted_f1'] - target:+.3f}"
         sd = f" ± {x['weighted_f1_sd']:.3f}" if x["n_runs"] > 1 else ""
-        lines.append(f"| {x['home']} | {x['pipeline']} | {x['key_model']} | {x['n_runs']} | "
-                     f"{x['pilot_days'] or ''} | {x['weighted_f1']:.3f}{sd} | {x['macro_f1']:.3f} | "
-                     f"{'' if pub is None else pub} | {diff} | {gate} |")
+        lines.append(f"| {home} | {pipe} | {model} | {x['n_runs']} | {x['pilot_days'] or ''} | "
+                     f"{x['weighted_f1']:.3f}{sd} | {x['macro_f1']:.3f} | {'' if pub is None else pub} | "
+                     f"{'' if imp is None else f'{imp:.3f}'} | "
+                     f"{'' if target is None else f'{target:.3f}'}{' †' if amended else ''} | {diff} | {gate} | "
+                     f"{gate_pub if amended else ''} |")
     overall = ("GO" if verdicts and all(v == "PASS" for v in verdicts)
                else "NO-GO (see FAIL rows)" if "FAIL" in verdicts else "PENDING (no full run with a target yet)")
-    lines += ["", f"**Overall: {overall}**", "", "## Per-class F1 against E-ADLLM's tables", ""]
+    if overall == "GO" and original_fails:
+        overall = ("GO under the amended gate; against the published value the gate still fails for: "
+                   + ", ".join(original_fails))
+    blocks = r.groupby("block")["run"].count().to_dict()
+    lines += ["", f"**Overall: {overall}**", "",
+              "Test block of each scored run (block.json, or prediction times for runs made before it existed): "
+              + "; ".join(f"{k}: {v} runs" for k, v in blocks.items()) + "."]
+    if skipped:
+        lines += ["", "**Not scored (test block does not match):**", ""] + [f"- {x}" for x in skipped]
+    lines += ["", "## Per-class F1 against E-ADLLM's tables", ""]
     for _, x in r[r["pilot_days"].isna() & ~r["run"].str.contains(r"__seed[1-9]")].iterrows():
-        pub = PUBLISHED_PER_CLASS.get(x["home"], {}).get(x["model"])
+        pub = PUBLISHED_PER_CLASS.get(x["home"], {}).get(per_class_key(x["pipeline"], x["model"]))
         if not pub:
             continue
         ours = json.loads(x["per_class_f1"])

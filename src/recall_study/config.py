@@ -69,7 +69,8 @@ PUBLISHED = {
     ("aruba", "adlllm", "*"): 0.50, ("milan", "adlllm", "*"): 0.40,
     ("aruba", "al", "rf"): 0.85, ("milan", "al", "rf"): 0.67,
 }
-# Per-class F1 of E-ADLLM (Tables VI and VII): model -> class -> F1. Used as a sanity check only.
+# Per-class F1 of E-ADLLM (Tables VI and VII): model -> class -> F1 ('adlllm' = their ADL-LLM column,
+# 'rf' = AL). Used for the per-class comparison and for the amended Aruba gate (GATE_AMENDED).
 PUBLISHED_PER_CLASS = {
     "aruba": {
         "gemma3:4b": {"bathroom activity": .03, "eating": .08, "entering home": .00, "housekeeping": .00,
@@ -78,6 +79,12 @@ PUBLISHED_PER_CLASS = {
         "gemma3:27b": {"bathroom activity": .04, "eating": .14, "entering home": .02, "housekeeping": .00,
                        "leaving home": .84, OTHER: .18, "preparing meal": .61, "relaxing": .84,
                        "sleeping": .98, "washing dishes": .00, "working": .47},
+        "gpt-4o-mini": {"bathroom activity": .02, "eating": .06, "entering home": .01, "housekeeping": .02,
+                        "leaving home": .66, OTHER: .18, "preparing meal": .48, "relaxing": .83,
+                        "sleeping": .95, "washing dishes": .00, "working": .55},
+        "adlllm": {"bathroom activity": .08, "eating": .05, "entering home": .00, "housekeeping": .00,
+                   "leaving home": .24, OTHER: .03, "preparing meal": .51, "relaxing": .78,
+                   "sleeping": .77, "washing dishes": .00, "working": .53},
         "rf": {"bathroom activity": .80, "eating": .55, "entering home": .82, "housekeeping": .00,
                "leaving home": .62, OTHER: .77, "preparing meal": .45, "relaxing": .92,
                "sleeping": .96, "washing dishes": .00, "working": .62},
@@ -89,6 +96,12 @@ PUBLISHED_PER_CLASS = {
         "gemma3:27b": {"bathroom activity": .44, "dressing/undressing": .05, "eating": .07, "housekeeping": .00,
                        "kitchen activity": .61, "leaving home": .59, OTHER: .15,
                        "relaxing on armchair": .68, "sleeping": .82, "working": .26},
+        "gpt-4o-mini": {"bathroom activity": .48, "dressing/undressing": .04, "eating": .05, "housekeeping": .00,
+                        "kitchen activity": .57, "leaving home": .55, OTHER: .02,
+                        "relaxing on armchair": .69, "sleeping": .76, "working": .50},
+        "adlllm": {"bathroom activity": .47, "dressing/undressing": .02, "eating": .05, "housekeeping": .02,
+                   "kitchen activity": .57, "leaving home": .17, OTHER: .01,
+                   "relaxing on armchair": .68, "sleeping": .62, "working": .55},
         "rf": {"bathroom activity": .51, "dressing/undressing": .13, "eating": .00, "housekeeping": .00,
                "kitchen activity": .63, "leaving home": .59, OTHER: .46,
                "relaxing on armchair": .65, "sleeping": .90, "working": .50},
@@ -96,6 +109,17 @@ PUBLISHED_PER_CLASS = {
 }
 GATE_TOLERANCE = 0.05          # |our weighted F1 - published| allowed for the go decision
 GATE_TOLERANCE_ADLLLM = 0.10   # looser: E-ADLLM does not say how it ran ADL-LLM on CASAS
+
+# ---------------------------------------------------------------------------
+# Gate amendment, declared 2026-12-13 after the first full Phase 0 run (docs/phase0_amendment.md).
+# E-ADLLM's Aruba LLM rows (Table VII) cannot be reproduced by ANY test set: no mix of class shares makes
+# their per-class F1 average to their reported weighted F1 for all rows at once, and the LLM rows need
+# 'other' <= 23% of test time while the AL row and the whole recording have about 33-35%
+# (scripts/audit_published.py). For the pairs below the gate target becomes the IMPLIED score:
+# E-ADLLM's own per-class F1 weighted by the true class shares of OUR test block. The original target
+# stays in the report, and its result is shown beside the amended one; nothing else changes.
+# ---------------------------------------------------------------------------
+GATE_AMENDED = {("aruba", "eadllm")}   # (home, pipeline); applies to every model with a per-class table
 
 # ---------------------------------------------------------------------------
 # Defaults (E-ADLLM Section V-E unless noted)

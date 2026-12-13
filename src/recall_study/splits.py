@@ -85,6 +85,38 @@ def save(block: dict, path: Path):
     path.write_text(json.dumps(block, indent=2))
 
 
+def fingerprint(path: str | Path) -> dict:
+    """What a run records about its test block: dates and a checksum of the block file."""
+    import hashlib
+    raw = Path(path).read_bytes()
+    b = json.loads(raw)
+    return {"start": str(pd.Timestamp(b["start"])), "end": str(pd.Timestamp(b["end"])),
+            "sha256": hashlib.sha256(raw).hexdigest(), "file": Path(path).name}
+
+
+def record(run_dir: str | Path, split_path: str | Path):
+    """Write <run_dir>/block.json (called by every Phase 0 run before it starts)."""
+    Path(run_dir).mkdir(parents=True, exist_ok=True)
+    Path(run_dir, "block.json").write_text(json.dumps(fingerprint(split_path), indent=2))
+
+
+def check(run_dir: str | Path, split_path: str | Path, t_pred=None) -> str:
+    """'ok' | 'MISMATCH: ...' | 'unrecorded, predictions inside block' | 'unrecorded, predictions OUTSIDE block'.
+    Runs made before block.json existed are checked by their prediction times instead."""
+    f = Path(run_dir, "block.json")
+    cur = fingerprint(split_path)
+    if f.exists():
+        rec = json.loads(f.read_text())
+        if (rec["start"], rec["end"]) != (cur["start"], cur["end"]):
+            return f"MISMATCH: run used {rec['start']} -> {rec['end']}, block file now {cur['start']} -> {cur['end']}"
+        return "ok"
+    if t_pred is None or len(t_pred) == 0:
+        return "unrecorded"
+    t = pd.to_datetime(pd.Series(t_pred), format="ISO8601")
+    inside = (t.min() >= pd.Timestamp(cur["start"])) and (t.max() < pd.Timestamp(cur["end"]))
+    return "unrecorded, predictions inside block" if inside else "unrecorded, predictions OUTSIDE block"
+
+
 def load(path: str | Path) -> tuple[pd.Timestamp, pd.Timestamp]:
     b = json.loads(Path(path).read_text())
     return pd.Timestamp(b["start"]), pd.Timestamp(b["end"])

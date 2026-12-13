@@ -12,8 +12,8 @@ sensor events.
 
 | Phase | What | Status |
 | --- | --- | --- |
-| 0 | Reproduce E-ADLLM and ADL-LLM on Aruba and Milan; go/no-go gate | code ready (`notebooks/01_phase0_reproduce.ipynb`) |
-| 1 | Memorisation probes (row completion, marker completion, guided vs general recall, Min-K%, slot guessing) | planned |
+| 0 | Reproduce E-ADLLM and ADL-LLM on Aruba and Milan; go/no-go gate | done: GO under a declared amendment (`docs/phase0_amendment.md`) |
+| 1 | Memorisation probes (row completion, marker completion, guided vs general recall, Min-K%, slot guessing) | code ready, plan declared (`docs/phase1_plan.md`, `notebooks/02_phase1_probes.ipynb`) |
 | 2 | Perturbation ladder (sensor IDs, calendar, vocabulary, counterfactual homes) and prior baselines | planned |
 | 3 | Analysis: LiMem, mixed-effects model, recall / prior / reasoning decomposition | planned |
 
@@ -31,17 +31,25 @@ src/recall_study/      library code
   runner.py              resumable LLM runs (preds.jsonl, one line per window and repetition)
   baselines.py           supervised AL (Krishnan & Cook 2014) and the clock prior
   evaluate.py            time-based metric on 1 s intervals with persistence; majority vote over repetitions
+  probes.py              Phase 1 probes P1, P2, P3, P5: items from raw lines, prompts, scoring, non-memory baselines
+  mink.py                Phase 1 P4: chunks, redrawn fractional digits, Min-K% statistics
 scripts/
   build_casas.py         build one home (+ meta.json, audit.md, sensor-table template)
   run_baselines.py       AL and clock prior on the test block (CPU)
   run_llm.py             an LLM pipeline on the test block; resumable; --limit-days for pilots
   evaluate_phase0.py     score all runs, write phase0_results.csv and PHASE0_REPORT.md (the gate)
+  audit_published.py     check E-ADLLM's tables for consistency; score our runs under other metrics
+  select_low_homes.py    choose the low-exposure homes for Phase 1 by the declared rule (once)
+  run_probes.py          P1, P2, P3, P5 for one home and model (Ollama etc.); resumable
+  run_mink.py            P4 with a Hugging Face model on GPU; resumable
+  evaluate_phase1.py     score the probes, declared tests, PHASE1_REPORT.md
   env_report.py          record package and GPU versions
 homes/                 hand-made sensor tables (<home>_sensors.csv), committed
-splits/                frozen test blocks (<home>.json), committed
+splits/                frozen test blocks (<home>.json) and the Phase 1 low-exposure homes, committed
+docs/                  declared plans and amendments, dated
 notebooks/             Colab notebooks, in order
 tools/make_mock_casas.py   a small dirty fake CASAS file for tests
-tests/                 end-to-end test on mock data (pytest -q)
+tests/                 end-to-end tests on mock data (pytest -q)
 ```
 
 ## Installation
@@ -72,6 +80,8 @@ training cutoffs. The build also reads CSV exports (layout detected and written 
 
 Floor plans for the sensor tables: `floorplans.zip` of record 15708568. The floor plans in the same downloads are needed once, to fill the sensor tables.
 
+**Phase 0 status (2026-12-13):** GO under a declared amendment of the Aruba E-ADLLM gate, because E-ADLLM's own Aruba table is internally inconsistent. See `docs/phase0_amendment.md`.
+
 ## Quick start (Phase 0)
 
 ```bash
@@ -81,6 +91,7 @@ python scripts/run_baselines.py --home aruba --data $OUT/aruba
 python scripts/run_llm.py --home aruba --pipeline eadllm --backend ollama --model gemma3:4b \
     --data $OUT/aruba --limit-days 1          # pilot; drop --limit-days for the full block
 python scripts/evaluate_phase0.py --outputs $OUT
+python scripts/audit_published.py --outputs $OUT
 ```
 
 ## Choices E-ADLLM does not publish

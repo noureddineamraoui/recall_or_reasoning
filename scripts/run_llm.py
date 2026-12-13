@@ -48,7 +48,8 @@ def main():
     ev = pd.read_parquet(Path(a.data) / f"{h}_events.parquet")
     meta = homes.load(a.sensors or ROOT / "homes" / f"{h}_sensors.csv", ev)
     meta = meta[meta.index.isin(ev["sensor"].unique())]   # prompts list only sensors that produce events
-    start, end = splits.load(a.split or ROOT / "splits" / f"{h}.json")
+    split_path = a.split or ROOT / "splits" / f"{h}.json"
+    start, end = splits.load(split_path)
     out = a.out_dir or str(Path(a.data) / "phase0" / run_name(a.pipeline, a.model, a.temperature, a.reps))
     if a.limit_days:
         out += f"__pilot{a.limit_days:g}d"
@@ -56,6 +57,10 @@ def main():
                     temperature=a.temperature, reps=a.reps, k=EVENT_WINDOW_K, step=EVENT_WINDOW_STEP,
                     tau_s=ADLLLM_WINDOW_S, stride_s=ADLLLM_STRIDE_S, workers=a.workers,
                     max_tokens=a.max_tokens, limit_days=a.limit_days, base_url=a.base_url)
+    if Path(out, "block.json").exists() and splits.check(out, split_path) != "ok":
+        sys.exit(f"{out}: {splits.check(out, split_path)}. Resuming would mix two test blocks; "
+                 f"use a new --out-dir or delete the old run.")
+    splits.record(out, split_path)
     run(cfg, ev, meta, CLASSES[h], start, end)
 
 

@@ -33,11 +33,13 @@ def main():
     h, d = a.home, Path(a.data)
     ev = pd.read_parquet(d / f"{h}_events.parquet")
     seg = pd.read_parquet(d / f"{h}_segments.parquet")
-    start, end = splits.load(a.split or ROOT / "splits" / f"{h}.json")
+    split_path = a.split or ROOT / "splits" / f"{h}.json"
+    start, end = splits.load(split_path)
     o = d / "phase0" / "clock__prior"; o.mkdir(parents=True, exist_ok=True)   # seconds: run it first
     if a.force or not (o / "preds.csv").exists():
         p, info = run_clock(seg, ev, start, end, EVENT_WINDOW_K, EVENT_WINDOW_STEP)
         p.to_csv(o / "preds.csv", index=False); (o / "info.json").write_text(json.dumps(info, indent=2, default=str))
+        splits.record(o, split_path)
         print(f"clock prior: {info['label_by_hour']} -> {o}", flush=True)
     for seed in a.seeds:
         o = d / "phase0" / f"al__rf__seed{seed}"
@@ -49,6 +51,7 @@ def main():
         p, info = run_al(ev, seg, start, end, EVENT_WINDOW_K, EVENT_WINDOW_STEP, a.train_step, seed=seed)
         info["seconds"] = round(time.time() - t0)
         p.to_csv(o / "preds.csv", index=False); (o / "info.json").write_text(json.dumps(info, indent=2))
+        splits.record(o, split_path)
         print(f"AL seed {seed}: {len(p)} test windows, {info['n_train_windows']} training windows, "
               f"{info['seconds']} s -> {o}", flush=True)
 
