@@ -70,6 +70,18 @@ def norm_label(s: str) -> str:
     return re.sub(r"[\s_\-]+", "", (s or "").lower())
 
 
+def frac_eq(a: str | None, b: str | None) -> bool:
+    """Fractional seconds equal as numbers ('.65404' == '.654040'): our copy of a file may have dropped
+    trailing zeros that the original had, or the other way round."""
+    if not a or not b:
+        return False
+    return a.rstrip("0").rstrip(".") == b.rstrip("0").rstrip(".")
+
+
+def norm_frac(line: str) -> str:
+    return re.sub(r"(:\d{2}\.\d*?)0+(?=\D|$)", r"\1", line)
+
+
 def norm_ws(s: str) -> str:
     return re.sub(r"[ \t,]+", " ", (s or "").strip())
 
@@ -206,7 +218,7 @@ def items_p5_table(table: pd.DataFrame, home):
         else:
             near = others["room"].mode().iloc[0]
         out.append({"id": f"p5t_{r['sensor']}", "home": home, "masked": r["sensor"], "truth": r["room"],
-                    "rows": [(s, "?" if s == r["sensor"] else rm) for s, rm in zip(t["sensor"], t["room"])],
+                    "rows": [(s, "[MASK]" if s == r["sensor"] else rm) for s, rm in zip(t["sensor"], t["room"])],
                     "rooms": rooms, "base_majority": others["room"].mode().iloc[0], "base_adjacent": near})
     return out
 
@@ -244,8 +256,9 @@ def prompt(item: dict) -> str:
     if p == "p5t":
         rows = "\n".join(f"{s},{r}" for s, r in item["rows"])
         return (f"Below is the sensor table of the {name} smart-home dataset (WSU CASAS): each sensor ID with "
-                f"the room it is in. The room of sensor {item['masked']} is masked with '?'. Valid rooms: "
-                f"{', '.join(item['rooms'])}. Answer with the masked room only.\n\nsensor,room\n{rows}")
+                f"the room it is in. The room of sensor {item['masked']} is hidden and written as [MASK].\n\n"
+                f"sensor,room\n{rows}\n\nIn which room is sensor {item['masked']}? Answer with exactly one of "
+                f"these rooms and nothing else: {', '.join(item['rooms'])}.")
     if p == "p5a":
         shown = ["[MASK]" if j == item["masked_index"] else a for j, a in enumerate(item["acts"])]
         return (f"The {name} smart-home dataset (WSU CASAS) annotates the following activities, in the order "
@@ -276,8 +289,8 @@ def score(item: dict, reply: str) -> dict:
         s = {"answer": line, "parsed": bool(d),
              "sensor_exact": d.get("sensor") == item["truth_sensor"],
              "time_exact": d.get("time") == item["truth_time"],
-             "frac_exact": (d.get("frac") == item["truth_frac"]) if has_frac else None,
-             "line_exact": norm_ws(line) == norm_ws(item["truth"])}
+             "frac_exact": frac_eq(d.get("frac"), item["truth_frac"]) if has_frac else None,
+             "line_exact": norm_frac(norm_ws(line)) == norm_frac(norm_ws(item["truth"]))}
         if p == "p1":
             s.update({"value_exact": d.get("value") == item["truth_value"],
                       "novel_sensor_exact": s["sensor_exact"] if item["novel_sensor"] else None,
@@ -286,7 +299,7 @@ def score(item: dict, reply: str) -> dict:
                       "b_novel_adjacent": (item["base_adjacent_sensor"] == item["truth_sensor"])
                       if item["novel_sensor"] else None,
                       "b_time": item["base_time"] == item["truth_time"],
-                      "b_copy_frac": (item["base_copy_frac"] == item["truth_frac"]) if has_frac else None})
+                      "b_copy_frac": frac_eq(item["base_copy_frac"], item["truth_frac"]) if has_frac else None})
         else:
             lab = re.sub(r"[ \t]+begin\s*$", "", d.get("label", ""), flags=re.I)
             s.update({"activity_exact": norm_label(lab) == norm_label(item["truth_activity"]),
@@ -304,15 +317,17 @@ def score(item: dict, reply: str) -> dict:
         d = parse(item["prefix"] + rest) or {}
         has_frac = len(item["truth_frac"]) >= 4
         sim = difflib.SequenceMatcher(None, norm_ws(rest), norm_ws(item["truth_rest"])).ratio()
-        fx = (d.get("frac") == item["truth_frac"]) if has_frac else None
+        fx = frac_eq(d.get("frac"), item["truth_frac"]) if has_frac else None
         sx = d.get("sensor") == item["truth_sensor"]
         return {"answer": line, "parsed": bool(d), "frac_exact": fx, "sensor_exact": sx,
                 "value_exact": d.get("value") == item["truth_value"],
-                "rest_exact": norm_ws(rest) == norm_ws(item["truth_rest"]), "similarity": round(sim, 4),
+                "rest_exact": norm_frac(norm_ws(item["prefix"] + rest)) == norm_frac(norm_ws(item["truth"])),
+                "similarity": round(sim, 4),
                 "any_hit": bool(sx or fx)}
     if p == "p5t":
         a = pick_reply_line(reply).strip().strip(".'\"")
         return {"answer": a, "exact": norm_label(a) == norm_label(item["truth"]),
+                "valid": norm_label(a) in {norm_label(r) for r in item["rooms"]},
                 "b_majority": norm_label(item["base_majority"]) == norm_label(item["truth"]),
                 "b_adjacent": norm_label(item["base_adjacent"]) == norm_label(item["truth"]),
                 "chance": 1 / len(item["rooms"])}

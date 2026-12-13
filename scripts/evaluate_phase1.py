@@ -198,11 +198,12 @@ def section(model, g, p4, rng):
         if not len(x5):
             continue
         if pr == "p5table":
-            L += [f"### {title}", "", "| home | exposure | model | majority room | adjacent-ID room | chance |",
-                  "| --- | --- | --- | --- | --- | --- |"]
+            L += [f"### {title}", "", "| home | exposure | model | answer is a valid room | majority room | "
+                  "adjacent-ID room | chance |", "| --- | --- | --- | --- | --- | --- | --- |"]
             sec = []
             for (h, e), x in x5.groupby(["home", "exposure"]):
-                L.append(f"| {h} | {e} | {rate(x['exact'])} | {rate(x['b_majority'])} | {rate(x['b_adjacent'])} | "
+                L.append(f"| {h} | {e} | {rate(x['exact'])} | {x['valid'].mean():.2f} | {rate(x['b_majority'])} | "
+                         f"{rate(x['b_adjacent'])} | "
                          f"{x['chance'].mean():.3f} |")
                 p, n10, n01 = mcnemar(x["exact"], x["b_adjacent"])
                 sec.append((f"{h}: model vs adjacent-ID", p, n10, n01))

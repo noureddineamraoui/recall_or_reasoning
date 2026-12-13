@@ -48,14 +48,17 @@ def build(probe, df, home, a, table):
 def run_probe(probe, items, out, a, info):
     out.mkdir(parents=True, exist_ok=True)
     ip = out / "items.jsonl"
+    prompts_sha = hashlib.sha1("\n\0".join(probes.SYSTEM + probes.prompt(x) for x in items).encode()).hexdigest()
     if ip.exists():
         old = [json.loads(l) for l in ip.read_text().splitlines() if l.strip()]
-        if [x["id"] for x in old] != [x["id"] for x in items]:
-            sys.exit(f"{ip}: the items differ from those of the earlier run (other file, n or seed?). "
-                     f"Use a new --outputs folder or delete {out}.")
+        old_cfg = json.loads((out / "config.json").read_text()) if (out / "config.json").exists() else {}
+        if old != json.loads(json.dumps(items)) or old_cfg.get("prompts_sha", prompts_sha) != prompts_sha:
+            sys.exit(f"{out}: items or prompts differ from the earlier run in this folder (other file, n, seed "
+                     f"or code version). Replies to both would be mixed: use a new --outputs folder or delete {out}.")
     else:
         ip.write_text("".join(json.dumps(x) + "\n" for x in items))
-    (out / "config.json").write_text(json.dumps({**info, "probe": probe, "n_items": len(items)}, indent=2))
+    (out / "config.json").write_text(json.dumps({**info, "probe": probe, "n_items": len(items),
+                                                 "prompts_sha": prompts_sha}, indent=2))
     (out / "example_prompt.txt").write_text(probes.SYSTEM + "\n\n---\n\n" + probes.prompt(items[len(items) // 2]))
     path = out / "preds.jsonl"
     done = set()

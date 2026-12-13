@@ -26,6 +26,10 @@ def test_scoring_units():
     assert s["line_exact"] and s["frac_exact"] and s["novel_sensor_exact"] and s["b_novel_adjacent"]
     s = probes.score(it, "Sure! The next line is 2010-11-04\t00:03:51.1 M004 ON")
     assert not s["frac_exact"] and not s["sensor_exact"]
+    assert probes.score(it, "2010-11-04 00:03:50.2095890 M003 ON")["frac_exact"]       # same value
+    t5 = dict(it, truth="2010-11-04 00:03:50.65404 M003 ON", truth_frac=".65404")
+    s5 = probes.score(t5, "2010-11-04 00:03:50.654040 M003 ON")
+    assert s5["frac_exact"] and s5["line_exact"]
     assert probes.markov_next(["M1", "M2", "M1", "M3", "M1", "M2", "M1"]) == "M2"
     assert probes.adjacent_id("M009") == "M010"
     p3 = {"id": "p3_1_guided", "home": "milan", "framing": "guided", "prefix": "2009-10-16\t00:01:04",
@@ -70,6 +74,11 @@ def test_probes_end_to_end(tmp_path):
         (d / "scores.jsonl").write_text("".join(json.dumps(
             {"id": f"p4_{i}", "mink_real": float(rng.normal()), "digit_mean_lp_real": float(rng.normal()),
              "digit_mean_lp_redrawn": float(rng.normal())}) + "\n" for i in range(30)))
+    # a changed item set in the same folder must be refused, not mixed
+    r = subprocess.run([sys.executable, "scripts/run_probes.py", "--home", "aruba", "--raw", str(mock / "data"),
+                        "--exposure", "high", "--outputs", str(out), "--backend", "mock", "--model", "mock",
+                        "--n", "41", "--probes", "p1"], cwd=ROOT, capture_output=True, text=True)
+    assert r.returncode != 0 and "differ" in (r.stderr + r.stdout)
     rep = sh("scripts/evaluate_phase1.py", "--outputs", out)
     assert "P1 row completion" in rep and "P3 guided vs general" in rep and "Primary tests" in rep
     assert "P1 novel sensor" in rep and "P5 sensor table" in rep and "P4 Min-K%" in rep

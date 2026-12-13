@@ -81,3 +81,17 @@ absence (Bordt 2024): Phase 2 carries that argument.
   names (e.g. `Meal_Preparation`) is part of what is tested.
 * P4 uses the instruction-tuned checkpoint, the model under test in Phase 0; the base checkpoint
   (`google/gemma-3-4b-pt`) is an optional second run. Weights are bf16, not Ollama's 4-bit build.
+
+## Changes after the pilot (2026-12-13, Aruba, 20 items per probe; no full run yet)
+
+1. **P5 table prompt.** Gemma3-4B answered `?` to all 34 items: it copied the mask symbol instead of naming a
+   room. The mask is now written `[MASK]` and the question is repeated after the table ("In which room is
+   sensor X? Answer with exactly one of these rooms…"). The report adds the share of answers that are a valid
+   room. Pilot replies to the old prompt are not used.
+2. **Fractions compared by value.** In our Aruba copy about 11 % of the fractions have fewer than 6 decimals
+   (`.65404`), the rate expected if trailing zeros were dropped when the file was rewritten. Whether the files of
+   the 2010s had them is not known, so a fraction now counts as recalled when it equals the truth as a number
+   (`.654040` = `.65404`); exact-line scores ignore trailing zeros of the fraction in the same way.
+3. **Resume check.** A run folder now refuses new items or prompts that differ from those already in it.
+
+Nothing else changed: homes, n, seeds, contexts, baselines and tests stay as declared.
