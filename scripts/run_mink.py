@@ -53,8 +53,14 @@ def token_logprobs(tok, model, text):
     enc = tok(text, return_offsets_mapping=True, return_tensors="pt")
     ids = enc["input_ids"].to(model.device)
     with torch.no_grad():
-        logits = model(input_ids=ids).logits.float()
-    lp = torch.log_softmax(logits[0, :-1], dim=-1).gather(1, ids[0, 1:, None])[:, 0].cpu().numpy()
+        logits = model(input_ids=ids).logits[0, :-1]
+        target = ids[0, 1:, None]
+        parts = []
+        for i in range(0, logits.shape[0], 128):     # 128 positions at a time: the 32-bit copy of the whole
+            sl = logits[i:i + 128].float()           # vocabulary x positions needed ~0.7 GB in one piece
+            parts.append(torch.log_softmax(sl, dim=-1).gather(1, target[i:i + 128])[:, 0])
+            del sl
+        lp = torch.cat(parts).cpu().numpy()
     spans = [tuple(x) for x in enc["offset_mapping"][0, 1:].tolist()]
     if not (lp == lp).all():
         raise RuntimeError("NaN log-probabilities: the model's number format failed on this GPU")
